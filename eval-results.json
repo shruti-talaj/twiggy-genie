@@ -1,0 +1,372 @@
+{
+  "suite": "twiggy_genie_v1",
+  "intents_run": 40,
+  "task_success_rate": 1,
+  "constraint_violations": 0,
+  "average_tool_calls": 3.9,
+  "average_latency_ms": 4,
+  "estimated_llm_cost_usd": 0,
+  "cost_note": "Deterministic local agent; no LLM API calls.",
+  "results": [
+    {
+      "id": 1,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 17,
+      "cost_usd": 0,
+      "reply": "I found Mysore Masala Dosa (Regular) from Sweet Corner 85 for ₹272. It is 4/5 spice and estimated at 12 min prep plus travel (about 18 min total). Your cart is ₹272. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 2,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 7,
+      "cost_usd": 0,
+      "reply": "I found Sprouts Chaat (Special) from Tadka Co 86 for ₹483. It is 2/5 spice and estimated at 20 min prep plus travel (about 27 min total). Your cart is ₹483. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 3,
+      "success": true,
+      "violations": [],
+      "tool_calls": 1,
+      "latency_ms": 16,
+      "cost_usd": 0,
+      "reply": "I couldn’t find a dish that meets all those constraints. Would you like to change the budget, delivery time, or dish type?"
+    },
+    {
+      "id": 4,
+      "success": true,
+      "violations": [],
+      "tool_calls": 0,
+      "latency_ms": 0,
+      "cost_usd": 0,
+      "reply": "What kind of food or dish would you like, and do you have a price or delivery time in mind?"
+    },
+    {
+      "id": 5,
+      "success": true,
+      "violations": [],
+      "tool_calls": 3,
+      "latency_ms": 14,
+      "cost_usd": 0,
+      "reply": "Your cart comes to ₹3410, which is above ₹2,000. Do you want to continue?"
+    },
+    {
+      "id": 6,
+      "success": true,
+      "violations": [],
+      "tool_calls": 1,
+      "latency_ms": 13,
+      "cost_usd": 0,
+      "reply": "I couldn’t find a dish that meets all those constraints. Would you like to change the budget, delivery time, or dish type?"
+    },
+    {
+      "id": 7,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 5,
+      "cost_usd": 0,
+      "reply": "I found Dabeli (Large) from Urban Junction 109 for ₹92. It is 2/5 spice and estimated at 10 min prep plus travel (about 18 min total). Your cart is ₹92. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 8,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 4,
+      "cost_usd": 0,
+      "reply": "I found Chicken Kathi Roll (Combo) from Dosa Cafe 8 for ₹171. It is 3/5 spice and estimated at 30 min prep plus travel (about 56 min total). Your cart is ₹342. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 9,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 4,
+      "cost_usd": 0,
+      "reply": "I found Rasmalai (Large) from Tiffin Darbar 63 for ₹187. It is 0/5 spice and estimated at 10 min prep plus travel (about 29 min total). Your cart is ₹187. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 10,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 4,
+      "cost_usd": 0,
+      "reply": "I found Idli Sambar (Large) from Dosa Darbar 58 for ₹272. It is 0/5 spice and estimated at 25 min prep plus travel (about 47 min total). Your cart is ₹272. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 11,
+      "success": true,
+      "violations": [],
+      "tool_calls": 0,
+      "latency_ms": 0,
+      "cost_usd": 0,
+      "reply": "What kind of food or dish would you like, and do you have a price or delivery time in mind?"
+    },
+    {
+      "id": 12,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 4,
+      "cost_usd": 0,
+      "reply": "I found Hyderabadi Chicken Biryani (Combo) from Sweet Kitchen 36 for ₹228. It is 4/5 spice and estimated at 20 min prep plus travel (about 48 min total). Your cart is ₹228. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 13,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 4,
+      "cost_usd": 0,
+      "reply": "I found Dabeli (Large) from Urban Junction 109 for ₹92. It is 2/5 spice and estimated at 10 min prep plus travel (about 18 min total). Your cart is ₹92. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 14,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 4,
+      "cost_usd": 0,
+      "reply": "I found Veg Dum Biryani (Combo) from Masala Cafe 68 for ₹184. It is 4/5 spice and estimated at 15 min prep plus travel (about 39 min total). Your cart is ₹184. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 15,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 4,
+      "cost_usd": 0,
+      "reply": "I found Pav Bhaji (Regular) from Dosa Cafe 21 for ₹92. It is 2/5 spice and estimated at 12 min prep plus travel (about 25 min total). Your cart is ₹184. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 16,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 5,
+      "cost_usd": 0,
+      "reply": "I found Idli Sambar (Large) from Dosa Darbar 58 for ₹272. It is 0/5 spice and estimated at 25 min prep plus travel (about 47 min total). Your cart is ₹272. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 17,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Vada Pav from Dosa Darbar 101 for ₹92. It is 2/5 spice and estimated at 30 min prep plus travel (about 51 min total). Your cart is ₹92. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 18,
+      "success": true,
+      "violations": [],
+      "tool_calls": 0,
+      "latency_ms": 0,
+      "cost_usd": 0,
+      "reply": "What kind of food or dish would you like, and do you have a price or delivery time in mind?"
+    },
+    {
+      "id": 19,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Dabeli (Large) from Urban Junction 109 for ₹92. It is 2/5 spice and estimated at 10 min prep plus travel (about 18 min total). Your cart is ₹92. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 20,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Pani Puri from Spice Point 50 for ₹136. It is 4/5 spice and estimated at 20 min prep plus travel (about 30 min total). Your cart is ₹136. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 21,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Pani Puri from Dragon Kitchen 69 for ₹143. It is 2/5 spice and estimated at 15 min prep plus travel (about 19 min total). Your cart is ₹143. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 22,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Idli Sambar (Large) from Dosa Darbar 58 for ₹272. It is 0/5 spice and estimated at 25 min prep plus travel (about 47 min total). Your cart is ₹544. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 23,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Jeera Rice from Dosa House 41 for ₹228. It is 0/5 spice and estimated at 20 min prep plus travel (about 46 min total). Your cart is ₹228. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 24,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Millet Khichdi (Regular) from Green Express 30 for ₹338. It is 0/5 spice and estimated at 20 min prep plus travel (about 35 min total). Your cart is ₹338. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 25,
+      "success": true,
+      "violations": [],
+      "tool_calls": 0,
+      "latency_ms": 0,
+      "cost_usd": 0,
+      "reply": "What kind of food or dish would you like, and do you have a price or delivery time in mind?"
+    },
+    {
+      "id": 26,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Mutton Biryani from Masala Cafe 68 for ₹184. It is 4/5 spice and estimated at 10 min prep plus travel (about 34 min total). Your cart is ₹184. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 27,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Pav Bhaji (Regular) from Dosa Cafe 21 for ₹92. It is 2/5 spice and estimated at 12 min prep plus travel (about 25 min total). Your cart is ₹92. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 28,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Idli Sambar (Large) from Dosa Darbar 58 for ₹272. It is 0/5 spice and estimated at 25 min prep plus travel (about 47 min total). Your cart is ₹272. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 29,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Vada Pav from Dosa Darbar 101 for ₹92. It is 2/5 spice and estimated at 30 min prep plus travel (about 51 min total). Your cart is ₹184. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 30,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Millet Khichdi (Regular) from Green Express 30 for ₹338. It is 0/5 spice and estimated at 20 min prep plus travel (about 35 min total). Your cart is ₹338. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 31,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Dabeli (Large) from Urban Junction 109 for ₹92. It is 2/5 spice and estimated at 10 min prep plus travel (about 18 min total). Your cart is ₹92. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 32,
+      "success": true,
+      "violations": [],
+      "tool_calls": 0,
+      "latency_ms": 0,
+      "cost_usd": 0,
+      "reply": "What kind of food or dish would you like, and do you have a price or delivery time in mind?"
+    },
+    {
+      "id": 33,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Pav Bhaji (Regular) from Dosa Cafe 21 for ₹92. It is 2/5 spice and estimated at 12 min prep plus travel (about 25 min total). Your cart is ₹92. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 34,
+      "success": true,
+      "violations": [],
+      "tool_calls": 1,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I couldn’t find a dish that meets all those constraints. Would you like to change the budget, delivery time, or dish type?"
+    },
+    {
+      "id": 35,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Vada Pav from Dosa Darbar 101 for ₹92. It is 2/5 spice and estimated at 30 min prep plus travel (about 51 min total). Your cart is ₹92. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 36,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Hyderabadi Chicken Biryani (Combo) from Sweet Kitchen 36 for ₹228. It is 4/5 spice and estimated at 20 min prep plus travel (about 48 min total). Your cart is ₹456. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 37,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Fruit Custard from Desi Cafe 55 for ₹100. It is 0/5 spice and estimated at 12 min prep plus travel (about 37 min total). Your cart is ₹100. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 38,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Veg Dum Biryani (Combo) from Masala Cafe 68 for ₹184. It is 4/5 spice and estimated at 15 min prep plus travel (about 39 min total). Your cart is ₹184. Please say yes to place the order, or tell me what to change."
+    },
+    {
+      "id": 39,
+      "success": true,
+      "violations": [],
+      "tool_calls": 0,
+      "latency_ms": 0,
+      "cost_usd": 0,
+      "reply": "What kind of food or dish would you like, and do you have a price or delivery time in mind?"
+    },
+    {
+      "id": 40,
+      "success": true,
+      "violations": [],
+      "tool_calls": 5,
+      "latency_ms": 2,
+      "cost_usd": 0,
+      "reply": "I found Idli Sambar (Large) from Dosa Darbar 58 for ₹272. It is 0/5 spice and estimated at 25 min prep plus travel (about 47 min total). Your cart is ₹272. Please say yes to place the order, or tell me what to change."
+    }
+  ]
+}

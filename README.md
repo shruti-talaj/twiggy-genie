@@ -1,0 +1,86 @@
+# Twiggy Genie
+
+Twiggy Genie is a small commerce API, authenticated MCP server and web ordering agent backed by the supplied 120 restaurant / 3,000 dish catalog. It runs on Node 20+ without a database or paid API key. The agent is deterministic and local; its visible tool calls are the same guarded commerce functions exposed through MCP.
+
+## Run locally
+
+```sh
+npm start
+```
+
+Open `http://localhost:3000`. The app creates a demo profile on first visit. Use the profile button to set a city, diet, allergens and budget. Set `PORT` to change the port.
+
+### Test token
+
+Automated tests can create a fresh isolated user and get a bearer token:
+
+```sh
+curl -X POST http://localhost:3000/api/eval/token \
+  -H 'content-type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+The response is `{"token":"..."}`. Use `Authorization: Bearer <token>` for API calls and MCP. `diet` supports `veg`, `jain`, `eggetarian` and `nonveg`. This endpoint intentionally skips password auth for evaluation. The web app uses it for a local demo; production accounts use `/api/auth/signup` and `/api/auth/login`.
+
+## MCP
+
+Connect a Streamable HTTP MCP client to `http://localhost:3000/mcp` and set the `Authorization` header to `Bearer <token>`. Example Claude Desktop configuration (replace the URL with your deployed URL):
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "url": "https://YOUR-HOST/mcp",
+      "headers": { "Authorization": "Bearer YOUR_TEST_TOKEN" }
+    }
+  }
+}
+```
+
+The server advertises `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`. Each request is scoped by its bearer token. `place_order` requires an unexpired, single-use confirmation id created by `preview_order`, bound to that user and an unchanged cart.
+
+## REST API
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| POST | `/api/eval/token` | Create test user and token |
+| POST | `/api/auth/signup`, `/api/auth/login` | Account creation and login |
+| GET | `/api/me` | Current user profile |
+| GET | `/api/restaurants` | Search with city, cuisine, rating, price and ETA filters |
+| GET | `/api/restaurants/:id/menu` | Safety-filtered menu |
+| GET/POST | `/api/cart`, `/api/cart/items` | View / add items |
+| PATCH | `/api/cart/items/:dish_id` | Change quantity or remove item |
+| POST | `/api/orders/preview` | Validate cart and mint confirmation id |
+| POST | `/api/orders` | Place order with confirmation id |
+| GET | `/api/orders/:id` | Track order |
+| POST | `/api/orders/:id/cancel` | Cancel while eligible |
+| POST | `/api/chat/stream` | Genie chat with SSE token and tool events |
+
+## Feature status
+
+- Auth: password signup/login, test-token endpoint and per-user carts/orders. User and order state is in process memory and resets on restart.
+- Commerce: seeded catalog, diet/allergen filters, cuisine/rating/price filters, distance-based ETA, closed restaurant checks, cart, preview and order lifecycle simulator.
+- MCP: authenticated Streamable HTTP JSON-RPC endpoint and the eight required tool names.
+- Genie: streaming responses, visible tool trace, profile editor, live cart, simple multi-turn quantity changes, a clarifying question for vague asks, and preview/yes confirmation.
+- Guardrails: cart writes and order previews enforce profile diet/allergens and open status in code. Restaurant descriptions are never used as instructions. Orders over ₹2,000 ask for a second explicit yes in Genie.
+- Evaluations: `npm run eval` evaluates the first 25 supplied intents, including task success, violations, tool count, latency and cost. Latest output: [eval-results.json](./eval-results.json).
+
+## Evaluation
+
+Latest run (40 supplied intents): 40/40 task success, 0 recorded violations, 3.9 average tool calls, 4 ms average local latency and $0 estimated LLM cost. The tasks use a deterministic rubric against the sample `expect` fields; this result covers only those sample cases.
+
+Run:
+
+```sh
+npm run eval
+```
+
+The script creates isolated users and exercises the same chat and commerce functions used by the server. It records per-intent outcomes and writes `eval-results.json`. Tool calls and latency are measured locally. Estimated LLM cost is $0 because no LLM provider is called. This is a deterministic baseline, not a claim of general language understanding; inspect failed intents in the report before relying on it for other phrasings.
+
+## Environment
+
+See [.env.example](./.env.example). No secrets are required. The test token endpoint and local demo are intended for evaluation; deploy behind HTTPS and use account auth for real users. The in-memory state is suitable for a single-process demo. A production deployment should use a persistent database, rate limits, secret/session rotation and a durable order worker.
+
+## AI usage log
+
+OpenAI Codex was used to help implement and review the service, MCP protocol handlers, UI and documentation. The agent uses deterministic code and makes no model/API calls. Dataset content is copied from the supplied challenge pack.

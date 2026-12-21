@@ -1,0 +1,8 @@
+{
+  "name": "twiggy-genie",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node src/server.mjs", "dev": "node --watch src/server.mjs", "eval": "node scripts/eval.mjs" },
+  "engines": { "node": ">=20" }
+}
