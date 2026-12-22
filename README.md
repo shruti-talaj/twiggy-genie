@@ -14,7 +14,7 @@ Twiggy Genie is a small commerce API, authenticated MCP server and web ordering 
 npm start
 ```
 
-Open `http://localhost:3000`. The app creates a demo profile on first visit. Use the profile button to set a city, diet, allergens and budget. Set `PORT` to change the port.
+Open `http://localhost:3000`. The app creates a demo profile on first visit. Select Sign in → Create an account for an isolated test login. Sign up with email and a password of at least eight characters. Choose **Set up my profile** inside Genie to enter a city, address, diet, optional comma-separated allergens and default budget. After saving, use the city and diet button to edit these details. Returning users sign in with email and password. Guest orders stay separate. The signup API also accepts a complete profile for clients that already collect it. Set `PORT` to change the port.
 
 ### Test token
 
@@ -43,7 +43,7 @@ Connect a Streamable HTTP MCP client to `http://localhost:3000/mcp` and set the 
 }
 ```
 
-The server advertises `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`. Each request is scoped by its bearer token. `place_order` requires an unexpired, single-use confirmation id created by `preview_order`, bound to that user and an unchanged cart.
+The server advertises `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`. Each request is scoped by its bearer token. `place_order` requires an unexpired, single-use confirmation id created by `preview_order`, bound to that user and an unchanged cart. Search returns `{restaurants:[...]}`. For totals above ₹2,000, preview returns `requires_extra_confirmation: true`. Ask for separate approval before passing `confirm_above_2000: true` to place_order. External clients are responsible for gathering human approval. The server checks the flag and cannot independently observe a client’s conversation.
 
 ## REST API
 
@@ -51,29 +51,48 @@ The server advertises `search_restaurants`, `get_menu`, `add_to_cart`, `view_car
 | --- | --- | --- |
 | POST | `/api/eval/token` | Create test user and token |
 | POST | `/api/auth/signup`, `/api/auth/login` | Account creation and login |
-| GET | `/api/me` | Current user profile |
-| GET | `/api/restaurants` | Search with city, cuisine, rating, price and ETA filters |
+| GET/PATCH | `/api/me` | Read or edit preferences while retaining the same user and order history |
+| GET | `/api/restaurants` | Search by city, cuisine, vegetarian flag, rating, price and ETA |
 | GET | `/api/restaurants/:id/menu` | Safety-filtered menu |
 | GET/POST | `/api/cart`, `/api/cart/items` | View / add items |
 | PATCH | `/api/cart/items/:dish_id` | Change quantity or remove item |
 | POST | `/api/orders/preview` | Validate cart and mint confirmation id |
 | POST | `/api/orders` | Place order with confirmation id |
+| GET | `/api/orders` | List authenticated user’s order history |
 | GET | `/api/orders/:id` | Track order |
+| GET | `/api/orders/:id/stream` | Subscribe to live order status updates (SSE) |
 | POST | `/api/orders/:id/cancel` | Cancel while eligible |
 | POST | `/api/chat/stream` | Genie chat with SSE token and tool events |
+
+### Commerce filters
+
+Use a bearer token on both routes. Example requests for vegetarian options up to ₹400 arriving within 50 minutes:
+
+```http
+GET /api/restaurants?city=Bengaluru&cuisine=South%20Indian&vegetarian=true&max_price=400&min_rating=4&max_eta_minutes=50
+GET /api/restaurants/R001/menu?vegetarian=true&max_price=400&max_eta_minutes=50
+```
+
+The rating threshold applies to restaurants. The price cap applies to one dish. The displayed restaurant ETA is the fastest matching dish, including travel. Search excludes closed restaurants. Their menus remain readable and cart writes are blocked. PATCH a cart item with integer quantity 0 to remove it, or 1–50 to set the quantity.
 
 ## Feature status
 
 - Auth: password signup/login, test-token endpoint and per-user carts/orders. User and order state is in process memory and resets on restart.
 - Commerce: seeded catalog, diet/allergen filters, cuisine/rating/price filters, distance-based ETA, closed restaurant checks, cart, preview and order lifecycle simulator.
 - MCP: authenticated Streamable HTTP JSON-RPC endpoint and the eight required tool names.
-- Genie: streaming responses, visible tool trace, profile editor, live cart, simple multi-turn quantity changes, a clarifying question for vague asks, and preview/yes confirmation.
-- Guardrails: cart writes and order previews enforce profile diet/allergens and open status in code. Restaurant descriptions are never used as instructions. Orders over ₹2,000 ask for a second explicit yes in Genie.
-- Evaluations: `npm run eval` evaluates the first 25 supplied intents, including task success, violations, tool count, latency and cost. Latest output: [eval-results.json](./eval-results.json).
+- Genie: streaming responses, visible tool trace, profile editor, live cart and per-user order history, Hindi/Hinglish and English requests, up to three safe menu choices with price and ETA before selection, multi-turn cart edits, preview/yes confirmation, and order status pushed into chat over SSE.
+- Guardrails: cart writes and order previews enforce profile diet/allergens and open status in code. Paneer/panner and milk/dairy are treated as the same dairy restriction. Restaurant descriptions are never used as instructions. Orders over ₹2,000 ask for a second explicit yes in Genie.
+- Evaluations: `npm run eval` evaluates the full set of 40 supplied intents, including task success, violations, tool count, latency and cost. Report: [eval-results.json](./eval-results.json).
 
 ## Evaluation
 
-Latest run (40 supplied intents): 40/40 task success, 0 recorded violations, 3.9 average tool calls, 4 ms average local latency and $0 estimated LLM cost. The tasks use a deterministic rubric against the sample `expect` fields; this result covers only those sample cases.
+Local run on Node 26.15.1, 40 supplied intents including repeated phrasings. **34/40 (85%) passed**, 0 recorded constraint violations, 3.1 average tool calls, 265 ms average latency per scenario including SSE pacing, $0 estimated model cost. This measures the deterministic agent on loopback. Hidden tests and deployed latency are outside this run.
+
+Failures were IDs 5, 6, 15, 20, 29 and 34. Pune has no paneer biryani for the bulk order. Spice House 7 is absent. Two chicken biryani and two dessert requests had no eligible matches. These remain failures under the local rubric, even when clarification is appropriate. The rubric checks expected flags and selected cart constraints, not semantic equivalence of every response.
+
+The script chooses the first suggestion and confirms after preview. Run `node scripts/check.mjs` for additional isolated HTTP checks of auth, tool schemas, owner isolation, invalid and expired confirmations, high totals and lifecycle.
+
+Try “my usual” for previously ordered dishes ranked by frequency, excluding cancelled orders. Try “something simple under ₹400”, then “within 40 minutes”, then choose a number. Simple and plain mean spice levels 1–2. The budget includes existing cart items and requested portions. The agent recognizes a limited set of phrases and catalog terms. It can miss unfamiliar wording. Profile changes preserve history until the server restarts.
 
 Run:
 
@@ -81,7 +100,7 @@ Run:
 npm run eval
 ```
 
-The script creates isolated users and exercises the same chat and commerce functions used by the server. It records per-intent outcomes and writes `eval-results.json`. Tool calls and latency are measured locally. Estimated LLM cost is $0 because no LLM provider is called. This is a deterministic baseline, not a claim of general language understanding; inspect failed intents in the report before relying on it for other phrasings.
+The script creates isolated users and calls /api/eval/token and /api/chat/stream on a temporary local HTTP server. It records per-intent outcomes and writes `eval-results.json`. Tool calls and latency are measured locally. Estimated LLM cost is $0 because no LLM provider is called. This is a deterministic baseline, not a claim of general language understanding; inspect failed intents in the report before relying on it for other phrasings.
 
 ## Environment
 
