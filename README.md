@@ -2,6 +2,12 @@
 
 Twiggy Genie is a small commerce API, authenticated MCP server and web ordering agent backed by the supplied 120 restaurant / 3,000 dish catalog. It runs on Node 20+ without a database or paid API key. The agent is deterministic and local; its visible tool calls are the same guarded commerce functions exposed through MCP.
 
+## Live demo
+
+- Web app: https://twiggy-genie-3hz1.onrender.com/
+- Health check: https://twiggy-genie-3hz1.onrender.com/health
+- MCP endpoint: `https://twiggy-genie-3hz1.onrender.com/mcp` (Streamable HTTP; send a bearer token from `/api/eval/token`)
+
 ## Run locally
 
 ```sh
