@@ -5,7 +5,7 @@ flowchart LR
   Browser[Genie web app] -->|SSE chat / REST| API[Node HTTP service]
   MCPClient[Claude / Cursor / MCP Inspector] -->|Streamable HTTP + Bearer| MCP[/mcp JSON-RPC]
   API --> Agent[Genie agent]
-  Agent -->|Optional search text only| Model[Gemini structured extraction]
+  Agent -->|Search text, dish names and prior search flag| Model[Gemini structured extraction]
   Agent --> Tools[Shared tool handlers]
   MCP --> Tools
   Tools --> Commerce[Commerce functions]
@@ -46,7 +46,7 @@ ETA uses Haversine distance from the restaurant to profile coordinates, assuming
 ## Trade-offs
 
 - The project uses only Node built-ins and JSON seed files so the evaluator can run it without provisioning a database or model key. Runtime state is process-local and does not survive restarts; use Postgres and a durable queue for a multi-instance service.
-- The server optionally sends the current free-text request to Gemini. Only validated search fields enter the parser. Local budget and ETA caps take precedence, exclusions are combined, and saved profile checks apply independently. The model cannot issue tool calls or confirm a cart. Missing credentials, malformed responses, provider errors and timeouts fall back to local parsing.
+- Gemini receives the current request, a flag for previous search availability and an enum of base dish names. Preferred names influence ranking only. The server retains the previous query for follow-ups and checks budget, ETA, diet and exclusions locally. When a named dish has no matches, the server can drop the name constraint and label the results as alternatives. The model cannot issue tool calls or confirm a cart. Missing credentials, malformed responses, provider errors and timeouts fall back to local parsing.
 - After Genie places an order, the browser opens an authenticated SSE stream for that user-owned order. The 30-second simulator pushes each new lifecycle status into the chat; the stream closes when the order is delivered or cancelled.
 - MCP uses the Streamable HTTP JSON-RPC request/response flow directly, with bearer auth on every request. This avoids an SDK runtime dependency; clients should send the MCP initialize handshake before tools/list and tools/call.
 - The simulator checks orders every second. Each order stays in its current stage for at least 30 seconds from its last history timestamp. Delivered and cancelled orders stop advancing. This demo clock runs independently of the delivery ETA.

@@ -1,4 +1,4 @@
-import {interpretFood} from './language.mjs';
+import {baseName,interpretFood} from './language.mjs';
 import { randomUUID } from 'node:crypto';
 import { listOrders, updateProfile, dishes, restaurants, viewCart, deliveryEta, isDishAllowed } from './commerce.mjs';
 
@@ -20,13 +20,13 @@ function normalizeIntentText(text) {
   let t = String(text || '').toLowerCase();
   const replacements = [
     [/कम\s+तीखा/g,'mild'], [/मुझे|मुझको/g,'i want'], [/मैं/g,'i am'], [/चाहिए|चाहिये/g,'please'],
-    [/कुछ|कोई/g,'something'], [/तीखा/g,'spicy'], [/के\s+अंदर|से\s+कम|तक/g,'under'], [/बिना/g,'without'],
+    [/कुछ|कोई/g,'something'], [/तीखा|चटपटा|चटपटी/g,'spicy'], [/के\s+अंदर|से\s+कम|तक/g,'under'], [/बिना/g,'without'],
     [/नहीं|नही/g,'no'], [/खाना|खाने/g,'food'], [/शाकाहारी/g,'vegetarian'], [/मांसाहारी/g,'nonveg'],
     [/जैन/g,'jain'], [/नॉन\s*वेज/g,'nonveg'], [/वेज/g,'veg'], [/हाँ|हां/g,'yes'], [/पनीर/g,'paneer'],
     [/चिकन/g,'chicken'], [/बिरयानी/g,'biryani'], [/डोसा/g,'dosa'], [/अंडा/g,'egg'], [/मूंगफली/g,'peanut'],
     [/दूध/g,'milk'], [/गेहूं/g,'wheat'], [/काजू/g,'cashew'], [/बादाम/g,'almond'], [/तिल/g,'sesame'], [/एलर्जी/g,'allergy'],
     [/\b(?:mujhe|mujhko)\b/g,'i want'], [/\b(?:main|mai)\b/g,'i am'], [/\b(?:chahiye|chahie)\b/g,'please'],
-    [/\b(?:kuch|koi)\b/g,'something'], [/\b(?:teekha|tikha)\b/g,'spicy'], [/\b(?:ke andar|se kam|tak)\b/g,'under'],
+    [/\b(?:kh?uch|koi)\b/g,'something'], [/\b(?:teekha|tikha|chatpatt?[ai])\b/g,'spicy'], [/\b(?:ke andar|se kam|tak)\b/g,'under'],
     [/\b(?:bina)\b/g,'without'], [/\b(?:nahi|nahin)\b/g,'no'], [/\b(?:khana|khaana)\b/g,'food'],
     [/\bshakahari\b/g,'vegetarian'], [/\bmaansahari\b/g,'nonveg'], [/\bmoongfali\b/g,'peanut'], [/\bdoodh\b/g,'milk'], [/\bkaju\b/g,'cashew'], [/\bbadam\b/g,'almond'], [/\btil\b/g,'sesame'], [/\b(?:haan|ha)\b/g,'yes'],
     [/\b(?:mangwa do|order karo|mangao)\b/g,'order']
@@ -56,7 +56,7 @@ const catalogWords = new Set([...dishes.map(d=>d.name), ...restaurants.map(r=>r.
   .join(' ').toLowerCase().match(/[a-z]+/g));
 const restaurantById = new Map(restaurants.map(r=>[r.id,r]));
 
-function parseRequest(user, intent, previous) {
+function parseRequest(user, intent, previous, rawText) {
   const text=intent.replace(/\bnon[ -]?veg(?:etarian)?\b/g,'nonveg')
     .replace(/\b(?:kam (?:spicy|teekha)|less spicy|not spicy|non[- ]spicy|halka|saada|sada)\b/g,'mild')
     .replace(/\bbiryanis\b/g,'biryani').replace(/\bdosas\b/g,'dosa')
@@ -74,21 +74,27 @@ function parseRequest(user, intent, previous) {
     const pattern=new RegExp('\\b(?:(?:no|without|avoid|allergic to|allergy to|cannot eat|can.t eat)\\s+'+word+'s?|'+word+'s?[- ]+(?:free|se allergy|से allergy|no|allergy|ke without|के without))\\b','g');
     terms=terms.replace(pattern,()=>{excluded.push(word);return ' ';});
   }
-  const cuisine=restaurants.find(r=>intent==='show me '+r.cuisine.toLowerCase()||intent===r.cuisine.toLowerCase())?.cuisine;
+  const cuisine=restaurants.find(r=>intent==='show me '+r.cuisine.toLowerCase()||intent===r.cuisine.toLowerCase()
+    ||(!/^(Biryani|Desserts)$/i.test(r.cuisine)&&new RegExp('\\b'+r.cuisine+'\\b','i').test(terms)))?.cuisine;
   const words=(terms.match(/[a-z]+/g)||[]).filter(w=>catalogWords.has(w)&&!/^desserts?$/.test(w)&&
     !/^(veg|vegetarian|jain|hot|light|regular|the|and|a|in|food|special|spicy|plain|simple)$/.test(w));
   const mild=/\b(light|mild|simple|plain)\b/.test(text);
   const spicy=!mild && /\b(spicy|hot)\b/.test(text);
   const diet=text.match(/\b(jain|veg|vegetarian|nonveg|eggetarian)\b/)?.[1];
   const follow=previous && !cuisine && !venue && !dessert && !words.length && (time||price||mild||spicy||excluded.length);
+  // A flavour request alone should not let the model invent a dish or cuisine.
+  const tasteOnly=(mild||spicy)&&!terms.replace(/\b(?:something|spicy|hot|mild|light|plain|simple|tasty|tangy|food|meal|aur|and|hai|sa|i|want|please|budget|under|veg|vegetarian)\b|[\d₹\s.,!?]/g,'');
   const base=follow?previous:{};
+  const preferred=/chatpatt?[ai]|चटपट/i.test(rawText)?['Pani Puri','Bhel Puri','Dabeli','Sprouts Chaat','Vada Pav','Pav Bhaji']:
+    /\b(light|halka)\b|हल्का/i.test(rawText)?['Idli Sambar','Rava Upma','Sprouts Chaat','Quinoa Salad','Millet Khichdi','Lemon Rice']:[];
   return {
     venue:venue?.id||base.venue, cuisine:cuisine||base.cuisine, dessert:!cuisine&&(dessert||base.dessert),
-    words:cuisine?[]:follow?base.words:words, diet:diet||base.diet,
+    words:cuisine?words.filter(w=>!cuisine.toLowerCase().split(' ').includes(w)):follow?base.words:words, diet:diet||base.diet,
     budget:Number(price?.[1]||price?.[2]||base.budget||user.profile.budget),
     maxEta:time?Number(time[1]):base.maxEta??Infinity,
     quantity:follow&&!count?base.quantity:quantity,
-    spice:mild?'mild':spicy?'spicy':base.spice,
+    spice:mild?'mild':spicy?'spicy':base.spice,tasteOnly,
+    preferred:preferred.length?preferred:base.preferred||[],
     excluded:[...(base.excluded||[]),...excluded],
     specific:!!(cuisine||venue||dessert||words.length||mild||spicy||price||time||diet||follow)
   };
@@ -134,7 +140,7 @@ export async function chatWithLanguage(user,text,selectionId){
   }
   const before=pending.get(user.id);
   const profile=user.profile;
-  const hints=await interpretFood(text);
+  const hints=await interpretFood(text,Boolean(before?.query));
   if(before!==pending.get(user.id)||profile!==user.profile)
     throw new Error('Your conversation changed. Please send your request again.');
   const result=chatTurn(user,text,selectionId,hints);
@@ -145,9 +151,16 @@ export async function chatWithLanguage(user,text,selectionId){
 function enrichSearch(q,hints,previous){
   if(!hints||hints.intent==='clarify')return;
   const prev=hints.intent==='refine'?previous:null;
-  const keywords=hints.dish.toLowerCase().split(/[\s-]+/).filter(Boolean);
+  if(!q.preferred.length)q.preferred=hints.preferred?.length?hints.preferred:prev?.preferred||[];
+  if(prev){
+    q.venue ||= prev.venue;
+    q.dessert ||= prev.dessert;
+    if(!hints.quantity&&q.quantity===1)q.quantity=prev.quantity;
+  }
+  const keywords=q.tasteOnly?[]:hints.dish.toLowerCase().split(/[\s-]+/)
+    .filter(w=>w&&!/^(spicy|tangy|tasty|mild|light|food|something|chatpatt?[ai])$/.test(w));
   if(!q.words.length)q.words=keywords.length?keywords:prev?.words??[];
-  q.cuisine ||= hints.cuisine||prev?.cuisine;
+  q.cuisine ||= (!q.tasteOnly&&hints.cuisine)||prev?.cuisine;
   q.diet ||= hints.diet||prev?.diet;
   q.spice ||= hints.spice||prev?.spice;
   // A model hint can tighten a limit or add an exclusion, never relax a local rule.
@@ -155,7 +168,7 @@ function enrichSearch(q,hints,previous){
   q.budget=Math.min(q.budget,hints.budget||Infinity,prev?.budget??Infinity);
   q.maxEta=Math.min(q.maxEta,hints.minutes||Infinity,prev?.maxEta??Infinity);
   if(q.quantity===1&&hints.quantity)q.quantity=hints.quantity;
-  q.specific ||= Boolean(q.words.length||q.cuisine||q.diet||q.spice||hints.minutes||hints.budget);
+  q.specific ||= Boolean(q.preferred.length||q.words.length||q.cuisine||q.diet||q.spice||hints.minutes||hints.budget);
 }
 
 export function chatTurn(user, text, selectionId, hints=null) {
@@ -289,7 +302,7 @@ export function chatTurn(user, text, selectionId, hints=null) {
       item.dish_name+' ki jagah '+next.name+' add kiya (spice '+spice+'). '),false,next.id);
   }
   const usual=/\b(usual|same as last time|order again|reorder|wahi wala)\b/.test(intent);
-  const q=action?prior.query:parseRequest(user,intent,prior?.query);
+  const q=action?prior.query:parseRequest(user,intent,prior?.query,text);
   if(!action&&!usual)enrichSearch(q,hints,prior?.query);
   if(usual){
     const history=listOrders(user).filter(o=>o.status!=='CANCELLED');
@@ -311,8 +324,21 @@ export function chatTurn(user, text, selectionId, hints=null) {
   if(Number.isFinite(q.maxEta)) filters.max_eta_minutes=q.maxEta;
   const candidates=call('search_restaurants',filters);
   const ids=new Set(candidates.map(r=>r.id));
-  const pool=dishes.filter(d=>ids.has(d.restaurant_id)&&d.price<=filters.max_price&&matches(d,user,q))
-    .sort((a,b)=>(q.favorites?.get(b.id)||0)-(q.favorites?.get(a.id)||0)||b.rating-a.rating||a.price-b.price);
+  const eligible=rules=>dishes.filter(d=>ids.has(d.restaurant_id)&&d.price<=filters.max_price&&matches(d,user,rules));
+  let pool=eligible(q);
+  // Only relax the name. Keep the same eligibility checks for selection and paging.
+  if(!pool.length&&q.words.length&&!usual&&!action){
+    const alternatives={...q,words:[],alternative:true};
+    const other=eligible(alternatives);
+    if(other.length){
+      Object.assign(q,alternatives);
+      pool=other;
+    }
+  }
+  const preferred=new Set(q.preferred);
+  pool.sort((a,b)=>(q.favorites?.get(b.id)||0)-(q.favorites?.get(a.id)||0)
+    ||Number(preferred.has(baseName(b)))-Number(preferred.has(baseName(a)))
+    ||b.rating-a.rating||a.price-b.price);
   // A combo and a regular serving share a slot. Keep the highest-rated eligible variant.
   const names=new Set();
   const distinct=pool.filter(d=>{
@@ -354,6 +380,8 @@ export function chatTurn(user, text, selectionId, hints=null) {
       :reply('No match in '+user.profile.city+' with these preferences. Try another dish or delivery time?',
         user.profile.city+' mein match nahi mila. Doosri dish ya delivery time try karein?',{clarifying:true});
   }
+  if(q.alternative)return reply('No exact match within your filters. These alternatives fit ₹'+q.budget+'. Pick one if you like.',
+    'Exact dish nahi mili. ₹'+q.budget+' ke andar ye doosre options hain. Pasand aaye toh chuno.',{options,listId,browse});
   if(action)return reply((fourPlus?'Rated 4★ and up within ₹':'Choices within ₹')+q.budget+'. Pick a dish or type its number.',
     '₹'+q.budget+' ke andar. Dish chuno ya number bhejo.',{options,listId,browse});
   return reply((usual?'From your previous orders. ':'')+'Within ₹'+q.budget+' including your cart. Pick a dish or type its number.',

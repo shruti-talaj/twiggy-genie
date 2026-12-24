@@ -106,7 +106,9 @@ The script creates isolated users and calls /api/eval/token and /api/chat/stream
 
 With Node 22+, copy `.env.example` to `.env` if missing, set `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey), and restart `npm run dev`. For Render set the key under Environment. Keep keys out of source control. The default model is `gemini-3.1-flash-lite`.
 
-When configured, free-text search messages (including anything typed in them) go to Google for structured extraction. The request omits account data, saved profile, tokens and menu content. Genie Activity shows Gemini or Local fallback for attempted interpretations. Without a key the local parser runs directly. Local controls enforce selection, confirmation and final eligibility. The evaluation script disables Gemini so its results and $0 cost cover only local mode. Provider usage depends on your plan.
+When configured, Google receives the current free-text search, a list of base dish names and a flag indicating whether a previous search exists. The app does not attach earlier messages, saved profiles, user tokens or restaurant descriptions. Genie Activity shows Gemini or Local fallback. Without a key the local parser runs directly.
+
+Genie ranks suggested dishes only after applying the search filters. If an exact name has no matches, Genie labels alternatives and waits for the user to choose. A selection still needs a cart preview and confirmation. The evaluation script disables Gemini so its results and $0 cost cover only local mode. Provider usage depends on your plan.
 
 ## Environment
 

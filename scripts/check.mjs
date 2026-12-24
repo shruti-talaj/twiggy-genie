@@ -68,12 +68,38 @@ try{
   assert.ok(choices.options?.length&&choices.options.every(d=>d.spice_level<=2));
   assert.equal(choices.cart.total,0);
   assert.ok(say('1').confirmation_id);
-  assert.equal(say('make it two').cart.items[0].quantity,2);
+  assert.equal(say('make it two').cart.items[0].quantity,1); // Two ₹343 combos exceed ₹500.
+  const affordable=createUser({city:'Delhi',diet:'veg',budget:300}).user;
+  const snack=text=>chatTurn(affordable,text);
+  const snacks=snack('khuch tikha chatpatta');
+  const pick=snacks.options.find(o=>o.price*2<=300);
+  assert.ok(snack(String(pick.number)).confirmation_id);
+  assert.equal(snack('make it two').cart.items[0].quantity,2);
   assert.ok(!say('yes, but wait').order);
   assert.ok(say('preview cart').confirmation_id);
   const placed=say('haan').order;
   assert.ok(placed);
   assert.equal(say('my usual').options[0].id,placed.items[0].dish_id);
   assert.ok(!chatTurn(createUser().user,'my usual').options);
+  const hint={intent:'search',language:'hi',dish:'spicy tangy food',cuisine:'Street Food',avoid:[]};
+  for(const prompt of ['khuch tikha chatpatta','kuch chatpata','कुछ चटपटा']){
+    const delhi=createUser({city:'Delhi',diet:'veg',budget:300}).user;
+    const result=chatTurn(delhi,prompt,null,hint);
+    assert.equal(result.options?.length,3);
+    assert.ok(result.options.every(d=>d.spice_level>=3&&d.price<=300&&d.veg_type==='veg'));
+    assert.equal(result.cart.total,0);
+  }
+  const named=chatTurn(createUser({city:'Delhi',diet:'veg',budget:300}).user,'tikha paneer');
+  assert.ok(named.options?.length&&named.options.every(d=>/paneer/i.test(d.name)));
+  const restricted=createUser({city:'Delhi',diet:'veg',budget:300,allergens:['dairy']}).user;
+  const mood={...hint,preferred:['Chilli Paneer','Schezwan Fried Rice'],dish:'',cuisine:'',avoid:['peanut'],budget:200};
+  const match=chatTurn(restricted,'surprise me with comfort food',null,mood);
+  assert.match(match.options[0].name,/Schezwan Fried Rice/);
+  const alt=chatTurn(restricted,'pizza instead',null,{...mood,intent:'refine',dish:'pizza',budget:0,avoid:[]});
+  assert.match(alt.text,/Exact dish nahi mili/);
+  assert.ok(alt.options.length&&alt.options.every(o=>o.price<=200&&!/paneer/i.test(o.name)
+    &&!dishes.find(d=>d.id===o.id).allergens.includes('peanut')));
+  assert.equal(alt.cart.total,0);
+  assert.ok(chatTurn(restricted,'1').confirmation_id);
   console.log('Passed HTTP auth, MCP schemas, filters, isolation, checkout, lifecycle, Hinglish, quantity and memory checks.');
 }finally{server.close();}
