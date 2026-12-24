@@ -27,11 +27,31 @@ function valid(value,rule){
   return typeof value==='string'&&/^[a-zA-Z -]{0,60}$/.test(value);
 }
 
+// Dashboard values sometimes include the entire .env assignment or literal quotes.
+function setting(name){
+  const value=(process.env[name]||'').trim().replace(new RegExp('^'+name+'\\s*=\\s*'),'');
+  return value.replace(/^(["'])(.*)\1$/, '$2').trim();
+}
+
+// Never log provider text or request headers. Only emit predefined categories.
+async function failureCategory(response){
+  const body=await response.json().catch(()=>null);
+  const detail=JSON.stringify(body?.error||{}).toLowerCase();
+  if(/api_key_invalid|api key not valid|invalid api key|api key expired|api_key_expired/.test(detail))return 'invalid or expired API key';
+  if(/location|region|country/.test(detail))return 'location restriction';
+  if(/billing|payment/.test(detail))return 'billing requirement';
+  if(/api_key_.*blocked|permission_denied|service_disabled/.test(detail))return 'key restriction or API access';
+  if(/schema|generationconfig|invalid json payload/.test(detail))return 'request format or schema';
+  if(/model.*not (found|supported)|unsupported model/.test(detail))return 'model unavailable';
+  if(response.status===429)return 'rate limit or quota';
+  return 'unclassified provider error';
+}
+
 let active=0;
 export async function interpretFood(text){
-  const key=process.env.GEMINI_API_KEY?.trim();
+  const key=setting('GEMINI_API_KEY');
   if(!key||active>=4||text.length>800)return null;
-  const model=process.env.GEMINI_MODEL||'gemini-3.1-flash-lite';
+  const model=setting('GEMINI_MODEL')||'gemini-3.1-flash-lite';
   if(!/^gemini-[a-z0-9.-]+$/.test(model))return null;
   active++;
   try{
@@ -44,7 +64,10 @@ export async function interpretFood(text){
         generationConfig:{responseMimeType:'application/json',responseJsonSchema:schema,maxOutputTokens:1024}
       })
     });
-    if(!response.ok)throw Error('HTTP '+response.status);
+    if(!response.ok){
+      console.warn('Gemini unavailable, using local parser. HTTP',response.status,await failureCategory(response));
+      return null;
+    }
     const data=await response.json();
     const candidate=data.candidates?.[0];
     if(candidate?.finishReason!=='STOP')return null;
@@ -53,7 +76,7 @@ export async function interpretFood(text){
        !Object.entries(fields).every(([k,rule])=>valid(result[k],rule)))return null;
     return result;
   }catch(error){
-    console.warn('Gemini unavailable, using local parser.',/^HTTP \d+$/.test(error.message)?error.message:error.name);
+    console.warn('Gemini unavailable, using local parser.',error.name);
     return null;
   }finally{active--;}
 }
