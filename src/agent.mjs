@@ -1,6 +1,6 @@
 import {baseName,interpretFood} from './language.mjs';
 import { randomUUID } from 'node:crypto';
-import { listOrders, updateProfile, dishes, restaurants, viewCart, deliveryEta, isDishAllowed } from './commerce.mjs';
+import { orderCounts, updateProfile, dishes, restaurants, viewCart, deliveryEta, isDishAllowed } from './commerce.mjs';
 
 import {runTool} from './tools.mjs';
 
@@ -57,6 +57,9 @@ const catalogWords = new Set([...dishes.map(d=>d.name), ...restaurants.map(r=>r.
 const restaurantById = new Map(restaurants.map(r=>[r.id,r]));
 
 function parseRequest(user, intent, previous, rawText) {
+  // A venue such as Dosa Cafe 21 can sell Pav Bhaji. Its name isn't a dish filter.
+  const venue=restaurants.find(r=>new RegExp('\\b'+r.name.replace(/[.*+?^$()|[\]\\]/g,'\\$&')+'\\b','i').test(intent));
+  if(venue)intent=intent.replace(venue.name.toLowerCase(),' ').trim();
   const text=intent.replace(/\bnon[ -]?veg(?:etarian)?\b/g,'nonveg')
     .replace(/\b(?:kam (?:spicy|teekha)|less spicy|not spicy|non[- ]spicy|halka|saada|sada)\b/g,'mild')
     .replace(/\bbiryanis\b/g,'biryani').replace(/\bdosas\b/g,'dosa')
@@ -69,7 +72,6 @@ function parseRequest(user, intent, previous, rawText) {
   const excluded=[];
   let terms=text.replace(/\b(?:no|without|avoid|allergic to)\s+([a-z]+)\s+(?:or|and)\s+([a-z]+)/g,'without $1 without $2');
   const dessert=/\b(?:desserts?|sweet|meetha)\b/.test(text);
-  const venue=restaurants.find(r=>new RegExp('\\b'+r.name.replace(/[.*+?^$()|[\]\\]/g,'\\$&')+'\\b','i').test(text));
   for(const word of [...allergyWords,'soya','lactose']){
     const pattern=new RegExp('\\b(?:(?:no|without|avoid|allergic to|allergy to|cannot eat|can.t eat)\\s+'+word+'s?|'+word+'s?[- ]+(?:free|se allergy|से allergy|no|allergy|ke without|के without))\\b','g');
     terms=terms.replace(pattern,()=>{excluded.push(word);return ' ';});
@@ -136,14 +138,14 @@ export async function chatWithLanguage(user,text,selectionId){
     ||restaurants.some(r=>'show me '+r.cuisine.toLowerCase()===t);
   if(local)return chatTurn(user,text,selectionId);
   if(!process.env.GEMINI_API_KEY?.trim()){
-    return {...chatTurn(user,text,selectionId),parser:'Local parser (Gemini not configured)'};
+    return {...await chatTurn(user,text,selectionId),parser:'Local parser (Gemini not configured)'};
   }
   const before=pending.get(user.id);
   const profile=user.profile;
   const hints=await interpretFood(text,Boolean(before?.query));
   if(before!==pending.get(user.id)||profile!==user.profile)
     throw new Error('Your conversation changed. Please send your request again.');
-  const result=chatTurn(user,text,selectionId,hints);
+  const result=await chatTurn(user,text,selectionId,hints);
   result.parser=hints?'Gemini':'Local fallback';
   return result;
 }
@@ -171,7 +173,7 @@ function enrichSearch(q,hints,previous){
   q.specific ||= Boolean(q.preferred.length||q.words.length||q.cuisine||q.diet||q.spice||hints.minutes||hints.budget);
 }
 
-export function chatTurn(user, text, selectionId, hints=null) {
+export async function chatTurn(user, text, selectionId, hints=null) {
   const intent = normalizeIntentText(text).replace(/^ji (?:haan|yes)$/,'yes');
   const hindi = hints?.language==='hi'||wantsHindi(text)||pending.get(user.id)?.hindi;
   const say = (en, hi) => hindi ? hi : en;
@@ -203,6 +205,10 @@ export function chatTurn(user, text, selectionId, hints=null) {
     const current=viewCart(user);
     if(!current.items.length)return reply('Your cart is empty. What would you like?','Cart khaali hai. Kya chahiye?');
     const summary=current.items.map(i=>i.quantity+' × '+i.dish_name+' (₹'+i.price*i.quantity+')').join(', ')+' · ₹'+current.total;
+    if(user.kind==='guest'){
+      pending.set(user.id,{hindi,lastDishId});
+      return reply(message+summary+'. Sign in to review and place your order.',message+summary+'. Order karne ke liye sign in karein.');
+    }
     if(current.total>2000&&!budgetAccepted){
       pending.set(user.id,{needsBudgetConfirm:true,cart:current,hindi,lastDishId,expires:Date.now()+300000});
       return reply(message+summary+'. Above ₹2,000. Say yes to review before placing.',
@@ -220,7 +226,8 @@ export function chatTurn(user, text, selectionId, hints=null) {
     if(prior.needsBudgetConfirm)return preview('',true);
     pending.delete(user.id);
     const args={confirmation_id:prior.confirmation_id,confirm_above_2000:prior.budgetAccepted};
-    const order=call('place_order',args);
+    const order=await call('place_order',args);
+    toolCalls.at(-1).output=order;
     cartRules.delete(user);
     return reply('Order '+order.id+' placed.','Order '+order.id+' place ho gaya.',{order});
   }
@@ -228,7 +235,7 @@ export function chatTurn(user, text, selectionId, hints=null) {
   if(no.test(intent))return reply('Okay. Your cart is unchanged.','Theek hai, cart mein koi badlav nahi hua.');
   const diet=getDietPreference(intent);
   if(diet && /^(i am|i'm|my diet|switch|change|set|i eat|i prefer)/.test(intent)){
-    updateProfile(user,{...user.profile,diet});
+    await updateProfile(user,{...user.profile,diet});
     return reply('Saved your '+diet+' preference. What would you like?',diet+' save kar diya. Kya chahiye?',{profile_updated:true,clarifying:true});
   }
   const number=intent.match(/^(?:option|number|#)?\s*(\d+)$/)?.[1];
@@ -305,10 +312,11 @@ export function chatTurn(user, text, selectionId, hints=null) {
   const q=action?prior.query:parseRequest(user,intent,prior?.query,text);
   if(!action&&!usual)enrichSearch(q,hints,prior?.query);
   if(usual){
-    const history=listOrders(user).filter(o=>o.status!=='CANCELLED');
-    const counts=new Map();
-    for(const order of history)for(const i of order.items)
-      counts.set(i.dish_id,(counts.get(i.dish_id)||0)+1);
+    if(!q.venue&&/\b(?:from|at)\b/.test(intent))
+      return reply('Which restaurant from your order history do you mean?', 'Order history mein se kaunsa restaurant chahiye?',{clarifying:true});
+    const counts=orderCounts(user,q.venue);
+    if(!counts.size&&q.venue)
+      return reply('No past orders from this restaurant. Which dish would you like?', 'Yahan se pehle order nahi kiya. Kya khana hai?',{clarifying:true});
     if(!counts.size)return reply('No past orders yet. Which dish would you like?', 'Pehla order kya chahiye?',{clarifying:true});
     q.favorites=counts;
     q.specific=true;
@@ -384,6 +392,8 @@ export function chatTurn(user, text, selectionId, hints=null) {
     'Exact dish nahi mili. ₹'+q.budget+' ke andar ye doosre options hain. Pasand aaye toh chuno.',{options,listId,browse});
   if(action)return reply((fourPlus?'Rated 4★ and up within ₹':'Choices within ₹')+q.budget+'. Pick a dish or type its number.',
     '₹'+q.budget+' ke andar. Dish chuno ya number bhejo.',{options,listId,browse});
-  return reply((usual?'From your previous orders. ':'')+'Within ₹'+q.budget+' including your cart. Pick a dish or type its number.',
+  const favorite=usual&&options[0];
+  const prompt=favorite?'Your usual? '+favorite.name+' from '+favorite.restaurant+'. ':'';
+  return reply(prompt+'Within ₹'+q.budget+' including your cart. Pick a dish or type its number.',
     'Cart mila kar ₹'+q.budget+' ke andar. Dish chuno ya number bhejo.',{options,listId,browse});
 }

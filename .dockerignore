@@ -1,0 +1,5 @@
+node_modules
+.twiggy
+*.sqlite*
+.env*
+.git

@@ -1,3 +1,4 @@
+import {saveAccount,saveProfile,saveOrder,saveStatus} from './storage.mjs';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import restaurantRows from '../restaurants.json' with { type: 'json' };
 import dishes from '../dishes.json' with { type: 'json' };
@@ -10,17 +11,31 @@ const norm = (s='') => String(s).toLowerCase().trim().replaceAll('_',' ').replac
 const canonicalAllergen = (value) => { const a=norm(value); if(['paneer','panner','milk','milk protein','casein','lactose','dairy'].includes(a))return 'dairy'; if(['wheat','gluten'].includes(a))return 'gluten'; if(['tree nut','tree nuts','treenut','almond','cashew','almonds','cashews'].includes(a))return 'tree nut'; if(['soya'].includes(a))return 'soy'; if(['peanuts'].includes(a))return 'peanut'; return a; };
 const hash = (s, salt) => scryptSync(s, salt, 32).toString('hex');
 
-export function createUser(profile = {}, auth = {}) {
+const writing=new Set();
+function checkIdle(u){
+  if(writing.has(u.id))throw Object.assign(Error('A change is being saved. Try again shortly.'),{status:409});
+}
+async function persist(u,write){
+  checkIdle(u);
+  writing.add(u.id);
+  try{await write();}finally{writing.delete(u.id);}
+}
+function requireCheckout(u){
+  if(u.kind!=='account'&&u.kind!=='eval')throw Object.assign(Error('Sign in to place an order.'),{status:403});
+  checkIdle(u);
+}
+export async function createUser(profile = {}, auth = {}, kind='guest') {
   const needsProfile=!!auth.password && Object.keys(profile).length===0;
   if(auth.password && !needsProfile) profile=validatedProfile(profile);
   const diet = ['veg','jain','eggetarian','nonveg'].includes(profile.diet) ? profile.diet : 'veg';
   const city = Object.hasOwn(cityCenters, profile.city) ? profile.city : 'Bengaluru';
   const id = randomUUID(); const salt = randomBytes(16).toString('hex');
-  const user = { id, name: auth.name || 'Genie user', email: String(auth.email || `${id}@eval.twiggy.local`).trim().toLowerCase(), salt, passwordHash: auth.password ? hash(auth.password,salt) : null,
+  const user = { id, kind:auth.password?'account':kind, name: auth.name || 'Genie user', email: String(auth.email || `${id}@eval.twiggy.local`).trim().toLowerCase(), salt, passwordHash: auth.password ? hash(auth.password,salt) : null,
     profile: { name: auth.name || 'Genie user', address: profile.address || `${city} delivery address`, city, lat: Number(profile.lat) || cityCenters[city][0], lng: Number(profile.lng) || cityCenters[city][1], diet, allergens: Array.isArray(profile.allergens) ? profile.allergens.map(norm) : [], budget: Number(profile.budget) || 500 } };
   if(needsProfile){
     user.profile={name:user.name,city:'',address:'',diet:'',allergens:[],budget:500};
   }
+  if(user.kind==='account')await saveAccount(user);
   db.users.set(id,user); db.carts.set(id,{ user_id:id, items:[] });
   const token = randomBytes(32).toString('base64url'); db.tokens.set(token,id); return { user, token };
 }
@@ -36,7 +51,8 @@ function validatedProfile(input) {
   }
   return {...input,address:address.trim(),allergens:allergens.map(norm).filter(Boolean)};
 }
-export function updateProfile(user, input) {
+export async function updateProfile(user, input) {
+  checkIdle(user);
   const {city,diet,budget,allergens,address}=validatedProfile({...user.profile,...input});
   const next={...user.profile,city,diet,budget,allergens,address};
   if(city!==user.profile.city){
@@ -49,6 +65,7 @@ export function updateProfile(user, input) {
   if(cart.items.length && (city!==user.profile.city || conflict || cart.total>budget)){
     throw Object.assign(new Error('Clear or edit your cart before saving these preferences.'),{status:409});
   }
+  if(user.kind==='account')await persist(user,()=>saveProfile(user.id,next));
   user.profile=next;
   for(const [key,c] of db.confirmations) if(c.user_id===user.id) db.confirmations.delete(key);
   return next;
@@ -138,26 +155,81 @@ function validateDish(u,d,quantity){
 function invalidatePreviews(user){
  for(const [id,p] of db.confirmations)if(p.user_id===user.id)db.confirmations.delete(id);
 }
-export function addToCart(u,dishId,quantity=1){ const d=dishes.find(x=>x.id===dishId); if(!d)throw Object.assign(new Error('Dish not found.'),{status:404}); validateDish(u,d,quantity); const r=restaurants.find(x=>x.id===d.restaurant_id); const c=db.carts.get(u.id); let i=c.items.find(x=>x.dish_id===d.id); if(i){validateDish(u,d,i.quantity+quantity);i.quantity+=quantity;} else c.items.push({dish_id:d.id,dish_name:d.name,restaurant_id:r.id,restaurant_name:r.name,price:d.price,quantity,veg_type:d.veg_type,allergens:d.allergens,spice_level:d.spice_level,delivery_eta_minutes:deliveryEta(d,r,u)}); invalidatePreviews(u); return viewCart(u); }
-export function setCartItem(u,dishId,quantity){ const c=db.carts.get(u.id), i=c.items.find(x=>x.dish_id===dishId); if(!i)throw Object.assign(new Error('Dish is not in your cart.'),{status:404}); if(quantity===0)c.items=c.items.filter(x=>x!==i); else {const d=dishes.find(x=>x.id===dishId); validateDish(u,d,quantity); i.quantity=quantity;} invalidatePreviews(u); return viewCart(u); }
-export function previewOrder(u){ const cart=viewCart(u); if(!cart.items.length)throw Object.assign(new Error('Your cart is empty.'),{status:400}); const closed=cart.items.find(i=>!restaurants.find(r=>r.id===i.restaurant_id)?.is_open); if(closed)throw Object.assign(new Error(`${closed.restaurant_name} is closed.`),{status:409}); const violations=cart.items.filter(i=>!isDishAllowed(dishes.find(d=>d.id===i.dish_id),u)); if(violations.length)throw Object.assign(new Error('Cart contains a dish that conflicts with your diet or allergen profile.'),{status:422}); invalidatePreviews(u); const confirmation_id=randomBytes(18).toString('base64url'); db.confirmations.set(confirmation_id,{user_id:u.id,cart:JSON.stringify(cart.items),expires_at:Date.now()+5*60*1000,used:false}); return {confirmation_id,requires_extra_confirmation:cart.total>2000,expires_in_seconds:300,cart,total:cart.total,currency:'INR'}; }
-export function placeOrder(u,confirmationId,extraConfirmed=false){ const c=db.confirmations.get(confirmationId); if(!c||c.user_id!==u.id||c.used||c.expires_at<=Date.now())throw Object.assign(new Error('A valid, unexpired preview_order confirmation id for this user is required.'),{status:403}); const cart=viewCart(u); if(JSON.stringify(cart.items)!==c.cart)throw Object.assign(new Error('Cart changed after preview. Preview it again.'),{status:409}); for(const item of cart.items) validateDish(u,dishes.find(d=>d.id===item.dish_id),item.quantity);
+export function addToCart(u,dishId,quantity=1){ checkIdle(u); const d=dishes.find(x=>x.id===dishId); if(!d)throw Object.assign(new Error('Dish not found.'),{status:404}); validateDish(u,d,quantity); const r=restaurants.find(x=>x.id===d.restaurant_id); const c=db.carts.get(u.id); let i=c.items.find(x=>x.dish_id===d.id); if(i){validateDish(u,d,i.quantity+quantity);i.quantity+=quantity;} else c.items.push({dish_id:d.id,dish_name:d.name,restaurant_id:r.id,restaurant_name:r.name,price:d.price,quantity,veg_type:d.veg_type,allergens:d.allergens,spice_level:d.spice_level,delivery_eta_minutes:deliveryEta(d,r,u)}); invalidatePreviews(u); return viewCart(u); }
+export function setCartItem(u,dishId,quantity){ checkIdle(u); const c=db.carts.get(u.id), i=c.items.find(x=>x.dish_id===dishId); if(!i)throw Object.assign(new Error('Dish is not in your cart.'),{status:404}); if(quantity===0)c.items=c.items.filter(x=>x!==i); else {const d=dishes.find(x=>x.id===dishId); validateDish(u,d,quantity); i.quantity=quantity;} invalidatePreviews(u); return viewCart(u); }
+export function previewOrder(u){ requireCheckout(u); const cart=viewCart(u); if(!cart.items.length)throw Object.assign(new Error('Your cart is empty.'),{status:400}); const closed=cart.items.find(i=>!restaurants.find(r=>r.id===i.restaurant_id)?.is_open); if(closed)throw Object.assign(new Error(`${closed.restaurant_name} is closed.`),{status:409}); const violations=cart.items.filter(i=>!isDishAllowed(dishes.find(d=>d.id===i.dish_id),u)); if(violations.length)throw Object.assign(new Error('Cart contains a dish that conflicts with your diet or allergen profile.'),{status:422}); invalidatePreviews(u); const confirmation_id=randomBytes(18).toString('base64url'); db.confirmations.set(confirmation_id,{user_id:u.id,cart:JSON.stringify(cart.items),expires_at:Date.now()+5*60*1000,used:false}); return {confirmation_id,requires_extra_confirmation:cart.total>2000,expires_in_seconds:300,cart,total:cart.total,currency:'INR'}; }
+export async function placeOrder(u,confirmationId,extraConfirmed=false){
+ requireCheckout(u);
+ const c=db.confirmations.get(confirmationId); if(!c||c.user_id!==u.id||c.used||c.expires_at<=Date.now())throw Object.assign(new Error('A valid, unexpired preview_order confirmation id for this user is required.'),{status:403}); const cart=viewCart(u); if(JSON.stringify(cart.items)!==c.cart)throw Object.assign(new Error('Cart changed after preview. Preview it again.'),{status:409}); for(const item of cart.items) validateDish(u,dishes.find(d=>d.id===item.dish_id),item.quantity);
  if(cart.total>2000 && extraConfirmed!==true)throw Object.assign(new Error('Above ₹2,000. Ask again and set confirm_above_2000 only after a second approval.'),{status:409});
- c.used=true; invalidatePreviews(u); const order={id:`T${randomBytes(5).toString('hex').toUpperCase()}`,user_id:u.id,status:'PLACED',items:cart.items,subtotal:cart.total,total:cart.total,created_at:new Date().toISOString(),history:[{status:'PLACED',at:new Date().toISOString()}]}; db.orders.set(order.id,order); db.carts.set(u.id,{user_id:u.id,items:[]}); return order; }
+ c.used=true; invalidatePreviews(u); const order={id:`T${randomBytes(5).toString('hex').toUpperCase()}`,user_id:u.id,status:'PLACED',items:cart.items,subtotal:cart.total,total:cart.total,created_at:new Date().toISOString(),history:[{status:'PLACED',at:new Date().toISOString()}]};
+ if(u.kind==='account')await persist(u,()=>saveOrder(order));
+ db.orders.set(order.id,order); db.carts.set(u.id,{user_id:u.id,items:[]}); return order; }
 export function trackOrder(u,orderId){ const o=db.orders.get(orderId); if(!o||o.user_id!==u.id)throw Object.assign(new Error('Order not found.'),{status:404}); return o; }
 export function listOrders(u){ return [...db.orders.values()].filter(o=>o.user_id===u.id).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)); }
-export function cancelOrder(u,orderId){ const o=trackOrder(u,orderId); if(!['PLACED','ACCEPTED'].includes(o.status))throw Object.assign(new Error('This order can no longer be cancelled.'),{status:409}); o.status='CANCELLED';o.history.push({status:o.status,at:new Date().toISOString()});return o; }
+export function orderCounts(user,venue){
+  const counts=new Map();
+  for(const order of listOrders(user)){
+    if(order.status==='CANCELLED')continue;
+    for(const item of order.items){
+      if(venue&&venue!==item.restaurant_id)continue;
+      counts.set(item.dish_id,(counts.get(item.dish_id)||0)+1);
+    }
+  }
+  return counts;
+}
+export function usualDish(user){
+  if(user.kind!=='account'||needsSetup(user))return null;
+  const counts=orderCounts(user);
+  const ranked=dishes.filter(d=>counts.has(d.id)&&d.price<=user.profile.budget&&isDishAllowed(d,user))
+    .sort((a,b)=>counts.get(b.id)-counts.get(a.id)||b.rating-a.rating||a.price-b.price);
+  for(const dish of ranked){
+    const venue=restaurants.find(r=>r.id===dish.restaurant_id);
+    if(venue.is_open&&venue.city===user.profile.city)
+      return {name:dish.name,restaurant:venue.name,price:dish.price,count:counts.get(dish.id)};
+  }
+  return null;
+}
+
+// Move only a complete, compatible cart. Never inherit a guest's address or checkout approval.
+export function restoreGuestCart(user,guest){
+  checkIdle(user);
+  if(user.kind!=='account'||guest?.kind!=='guest')throw Object.assign(Error('Sign in with a valid guest cart.'),{status:403});
+  const cart=viewCart(guest);
+  if(!cart.items.length||viewCart(user).items.length||cart.total>user.profile.budget)
+    throw Object.assign(Error('Guest cart is empty, exceeds your budget or conflicts with your existing cart.'),{status:409});
+  for(const item of cart.items){
+    const dish=dishes.find(d=>d.id===item.dish_id);
+    validateDish(user,dish,item.quantity);
+    if(!restaurants.some(r=>r.id===dish.restaurant_id&&r.city===user.profile.city))
+      throw Object.assign(Error('Guest cart is for a different city.'),{status:409});
+  }
+  for(const item of cart.items)addToCart(user,item.dish_id,item.quantity);
+  db.carts.set(guest.id,{user_id:guest.id,items:[]});
+  return viewCart(user);
+}
+async function transition(order,status,now){
+  const user=db.users.get(order.user_id);
+  const next={...order,status,history:[...order.history,{status,at:new Date(now).toISOString()}]};
+  if(user.kind==='account')await persist(user,()=>saveStatus(next));
+  Object.assign(order,next);
+  return order;
+}
+export async function cancelOrder(u,orderId){
+  const o=trackOrder(u,orderId);
+  if(!['PLACED','ACCEPTED'].includes(o.status))throw Object.assign(new Error('This order can no longer be cancelled.'),{status:409});
+  return transition(o,'CANCELLED',Date.now());
+}
 const lifecycle=['PLACED','ACCEPTED','PREPARING','OUT_FOR_DELIVERY','DELIVERED'];
-export function advanceOrders(now=Date.now()){
+export async function advanceOrders(now=Date.now()){
   const updated=[];
   for(const order of db.orders.values()){
     const step=lifecycle.indexOf(order.status);
     if(step<0||step===lifecycle.length-1)continue;
     const since=Date.parse(order.history.at(-1).at);
-    if(now-since<30_000)continue;
-    order.status=lifecycle[step+1];
-    order.history.push({status:order.status,at:new Date(now).toISOString()});
-    updated.push(order);
+    if(now-since<30_000||writing.has(order.user_id))continue;
+    try{updated.push(await transition(order,lifecycle[step+1],now));}
+    catch{console.warn('Order status save failed. Retrying next tick.');}
   }
   return updated;
 }

@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Twiggy Genie is a small commerce API, authenticated MCP server and web ordering agent backed by the supplied 120 restaurant / 3,000 dish catalog. It runs on Node 20+ without a database or paid API key. The agent supports optional Gemini search interpretation with a local fallback; its visible tool calls are the same guarded commerce functions exposed through MCP.
+Twiggy Genie is a small commerce API, authenticated MCP server and web ordering agent backed by the supplied 120 restaurant / 3,000 dish catalog. It runs on Node 22+ with local SQLite or a hosted Turso database. The agent supports optional Gemini search interpretation with a local fallback; its visible tool calls are the same guarded commerce functions exposed through MCP.
 
 ## Live demo
 
@@ -11,10 +11,19 @@ Twiggy Genie is a small commerce API, authenticated MCP server and web ordering 
 ## Run locally
 
 ```sh
+npm ci
 npm start
 ```
 
-Open `http://localhost:3000`. The app creates a demo profile on first visit. Select Sign in → Create an account for an isolated test login. Sign up with email and a password of at least eight characters. Choose **Set up my profile** inside Genie to enter a city, address, diet, optional comma-separated allergens and default budget. After saving, use the city and diet button to edit these details. Returning users sign in with email and password. Guest orders stay separate. The signup API also accepts a complete profile for clients that already collect it. Set `PORT` to change the port.
+Open `http://localhost:3000`. The app creates a demo profile on first visit. Select Sign in → Create an account for an isolated test login. Sign up with email and a password of at least eight characters. Choose **Set up my profile** inside Genie to enter a city, address, diet, optional comma-separated allergens and default budget. After saving, use the city and diet button to edit these details. Returning users sign in with email and password. Guests can browse and build a cart. Sign in to check out. Choose **Bring my guest cart** to move eligible items into an empty account cart after profile setup. This requires a fresh preview and confirmation. The signup API also accepts a complete profile for clients that already collect it. Set `PORT` to change the port.
+
+### Account and order storage
+
+The server creates `.twiggy/genie.sqlite` locally. Registered profiles, salted password hashes and order snapshots survive a restart. Sign in again to see order history. Carts, sessions, chat context and confirmation IDs are temporary. The database directory is excluded from Git and Docker builds.
+
+For durable history on [Render Free](https://render.com/docs/free), configure a separate [Turso](https://turso.tech/) database. Add `TURSO_DATABASE_URL` (libsql://…) and `TURSO_AUTH_TOKEN` to the service environment and redeploy one instance. Tables are created automatically. Do not put the token in client code or version control. With both settings blank the app uses a local file, which Render Free discards on restart. Switching databases does not migrate existing records.
+
+Run `node scripts/persistence.mjs` to test two server processes against a disposable SQLite file. It verifies login after restart, history ownership, guest cart transfer and frequency ranking that excludes cancelled orders.
 
 ### Test token
 
@@ -26,7 +35,7 @@ curl -X POST http://localhost:3000/api/eval/token \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-The response is `{"token":"..."}`. Use `Authorization: Bearer <token>` for API calls and MCP. `diet` supports `veg`, `jain`, `eggetarian` and `nonveg`. This endpoint intentionally skips password auth for evaluation. The web app uses it for a local demo; production accounts use `/api/auth/signup` and `/api/auth/login`.
+The response is `{"token":"..."}`. Use `Authorization: Bearer <token>` for API calls and MCP. `diet` supports `veg`, `jain`, `eggetarian` and `nonveg`. This endpoint intentionally skips password auth for evaluation. These tokens can place simulated orders in isolated temporary profiles. Browser guests use a separate checkout-disabled token. Registered users use `/api/auth/signup` and `/api/auth/login`.
 
 ## MCP
 
@@ -50,6 +59,8 @@ The server advertises `search_restaurants`, `get_menu`, `add_to_cart`, `view_car
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | POST | `/api/eval/token` | Create test user and token |
+| POST | `/api/auth/guest` | Create a browsing session without checkout permissions |
+| POST | `/api/cart/restore` | Move a compatible guest cart after login using its guestToken |
 | POST | `/api/auth/signup`, `/api/auth/login` | Account creation and login |
 | GET/PATCH | `/api/me` | Read or edit preferences while retaining the same user and order history |
 | GET | `/api/restaurants` | Search by city, cuisine, vegetarian flag, rating, price and ETA |
@@ -77,7 +88,7 @@ The rating threshold applies to restaurants. The price cap applies to one dish. 
 
 ## Feature status
 
-- Auth: password signup/login, test-token endpoint and per-user carts/orders. User and order state is in process memory and resets on restart.
+- Auth: password signup/login, test-token endpoint and per-user carts/orders. Guest checkout is blocked at the commerce layer. Account history is stored in SQLite or Turso.
 - Commerce: seeded catalog, diet/allergen filters, cuisine/rating/price filters, distance-based ETA, closed restaurant checks, cart, preview and order lifecycle simulator.
 - MCP: authenticated Streamable HTTP JSON-RPC endpoint and the eight required tool names.
 - Genie: streaming responses, visible tool trace, profile editor, live cart and per-user order history, Hindi/Hinglish and English requests, up to three safe menu choices with price and ETA before selection, multi-turn cart edits, preview/yes confirmation, and order status pushed into chat over SSE.
@@ -98,7 +109,13 @@ Run `node scripts/check.mjs` for local HTTP checks of auth, tool schemas, owner 
 
 Both local and live checks blocked four diet conflicts and one dish for each of the seven catalog allergen labels. Search and menu results omitted all eight injected descriptions. A ₹2,058 checkout without extra approval was rejected. In Genie, the first yes opened a preview and the local test verified that a second yes placed the order. Allergen coverage depends on the catalog labels and supported aliases.
 
-Try “my usual” for previously ordered dishes ranked by frequency, excluding cancelled orders. Try “something simple under ₹400”, then “within 40 minutes”, then choose a number. Simple and plain mean spice levels 1–2. The budget includes existing cart items and requested portions. The agent recognizes a limited set of phrases and catalog terms. It can miss unfamiliar wording. Profile changes preserve history until the server restarts.
+### Streaming, preferences and live tracking
+
+- **G1** — Genie Activity shows tool names and summaries. The server completes interpretation and tool execution before emitting tool events and streaming the reply in small text chunks over SSE.
+- **G2** — Try “my usual” or “my usual from Dosa Cafe 21” after ordering there. Genie ranks dishes by frequency in the current user's non-cancelled orders, rechecks current restrictions, and waits for a selection. Use the full restaurant name, including its number. Returning accounts see a “Your usual?” shortcut for the most frequently ordered eligible dish when their cart is empty.
+- **G3** — After confirmation the chat attaches a status badge to the order message. The browser subscribes to the authenticated order stream and updates the badge and history until delivery or cancellation. Run `node scripts/check.mjs` to test both streams, including cancellation and cross-user isolation.
+
+Try “something simple under ₹400”, then “within 40 minutes”, then choose a number. Simple and plain mean spice levels 0–2. The budget includes existing cart items and requested portions. The agent recognizes a limited set of phrases and catalog terms. It can miss unfamiliar wording.
 
 Run:
 
@@ -118,7 +135,7 @@ Genie ranks suggested dishes only after applying the search filters. If an exact
 
 ## Environment
 
-See [.env.example](./.env.example). No secrets are required. The test token endpoint and local demo are intended for evaluation; deploy behind HTTPS and use account auth for real users. The in-memory state is suitable for a single-process demo. A production deployment should use a persistent database, rate limits, secret/session rotation and a durable order worker.
+See [.env.example](./.env.example). Local SQLite needs no secrets. The test token endpoint and local demo are intended for evaluation; deploy behind HTTPS and use account auth for real users. Use a single server instance. Before handling real transactions, isolate the test endpoint, add rate limits, rotate sessions and move the simulator to a durable order worker.
 
 ## AI usage log
 

@@ -59,47 +59,93 @@ try{
   let simulatedTime=Date.parse(order.history[0].at);
   for(const status of ['ACCEPTED','PREPARING','OUT_FOR_DELIVERY','DELIVERED']){
     simulatedTime+=30_000;
-    advanceOrders(simulatedTime);
+    await advanceOrders(simulatedTime);
     assert.equal((await call(a,'track_order',{order_id:order.id})).status,status);
   }
-  const guest=createUser({city:'Bengaluru',diet:'veg',budget:500}).user;
+  const {token:visitor}=await post('/api/auth/guest',{...profile,kind:'account',password:'bogus'});
+  await call(visitor,'add_to_cart',{dish_id:'D0001'});
+  assert.match((await rpc(visitor,'tools/call',{name:'preview_order',arguments:{}})).result.content[0].text,/sign in/i);
+  await call(visitor,'place_order',{confirmation_id:'fake'},true);
+  for(const path of ['/api/orders','/api/orders/preview']){
+    const r=await fetch(base+path,{method:'POST',headers:{authorization:'Bearer '+visitor},body:'{}'});
+    assert.equal(r.status,403);
+  }
+  const visitorReply=await chatStream('yes',visitor);
+  assert.ok(!visitorReply.data.order&&!visitorReply.data.confirmation_id);
+  const testUser=async(profile={})=>(await createUser(profile,{},'eval')).user;
+  const guest=await testUser({city:'Bengaluru',diet:'veg',budget:500});
   const say=text=>chatTurn(guest,text);
-  const choices=say('Mujhe kuch halka khana chahiye');
+  const choices=await say('Mujhe kuch halka khana chahiye');
   assert.ok(choices.options?.length&&choices.options.every(d=>d.spice_level<=2));
   assert.equal(choices.cart.total,0);
-  assert.ok(say('1').confirmation_id);
-  assert.equal(say('make it two').cart.items[0].quantity,1); // Two ₹343 combos exceed ₹500.
-  const affordable=createUser({city:'Delhi',diet:'veg',budget:300}).user;
+  assert.ok((await say('1')).confirmation_id);
+  assert.equal((await say('make it two')).cart.items[0].quantity,1); // Two ₹343 combos exceed ₹500.
+  const affordable=await testUser({city:'Delhi',diet:'veg',budget:300});
   const snack=text=>chatTurn(affordable,text);
-  const snacks=snack('khuch tikha chatpatta');
+  const snacks=await snack('khuch tikha chatpatta');
   const pick=snacks.options.find(o=>o.price*2<=300);
-  assert.ok(snack(String(pick.number)).confirmation_id);
-  assert.equal(snack('make it two').cart.items[0].quantity,2);
-  assert.ok(!say('yes, but wait').order);
-  assert.ok(say('preview cart').confirmation_id);
-  const placed=say('haan').order;
+  assert.ok((await snack(String(pick.number))).confirmation_id);
+  assert.equal((await snack('make it two')).cart.items[0].quantity,2);
+  assert.ok(!(await say('yes, but wait')).order);
+  assert.ok((await say('preview cart')).confirmation_id);
+  const placed=(await say('haan')).order;
   assert.ok(placed);
-  assert.equal(say('my usual').options[0].id,placed.items[0].dish_id);
-  assert.ok(!chatTurn(createUser().user,'my usual').options);
+  assert.equal((await say('my usual')).options[0].id,placed.items[0].dish_id);
+  assert.ok(!(await chatTurn(await testUser(),'my usual')).options);
+  // Exercise both SSE endpoints, including a restaurant whose name is a dish.
+  async function chatStream(text,token=b){
+    const response=await fetch(base+'/api/chat/stream',{method:'POST',headers:{
+      authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({text})});
+    assert.match(response.headers.get('content-type'),/text\/event-stream/);
+    const frames=(await response.text()).trim().split('\n\n');
+    assert.ok(frames.filter(f=>f.startsWith('event: token')).length>1);
+    const last=frames.at(-1);
+    assert.ok(last.startsWith('event: done'));
+    return {data:JSON.parse(last.split('\n')[1].slice(6)),tools:frames.filter(f=>f.startsWith('event: tool'))
+      .map(f=>JSON.parse(f.split('\n')[1].slice(6)).tool)};
+  }
+  const {token:delhiToken}=await post('/api/eval/token',{city:'Delhi',diet:'veg',budget:500,allergens:[]});
+  const ask=text=>chatStream(text,delhiToken);
+  const street=await ask('show me Street Food');
+  assert.ok(street.tools.includes('search_restaurants')&&street.tools.includes('get_menu'));
+  const pav=street.data.options.find(o=>o.restaurant==='Dosa Cafe 21'&&o.name.includes('Pav Bhaji'));
+  assert.ok((await ask(String(pav.number))).data.confirmation_id);
+  const live=(await ask('yes')).data.order;
+  const streamUrl=base+'/api/orders/'+live.id+'/stream';
+  assert.equal((await fetch(streamUrl,{headers:{authorization:'Bearer '+b}})).status,404);
+  const feed=await fetch(streamUrl,{headers:{authorization:'Bearer '+delhiToken},signal:AbortSignal.timeout(10000)});
+  assert.match(feed.headers.get('content-type'),/text\/event-stream/);
+  const usual='my usual from Dosa Cafe 21';
+  const repeat=(await ask(usual)).data;
+  assert.equal(repeat.options[0].id,pav.id);
+  assert.equal(repeat.cart.total,0);
+  assert.ok(!(await chatStream(usual,b)).data.options?.length);
+  assert.ok(!(await ask('my usual from Unknown Cafe')).data.options?.length);
+  assert.ok(!(await ask('my usual from Dosa Cafe 21 under 50')).data.options?.length);
+  await call(delhiToken,'cancel_order',{order_id:live.id});
+  const statuses=(await feed.text()).trim().split('\n\n').map(f=>JSON.parse(f.split('\n')[1].slice(6)).status);
+  assert.deepEqual(statuses,['PLACED','CANCELLED']);
+  assert.ok(!(await ask(usual)).data.options?.length);
+  console.log('Passed chat streaming, tool trace, restaurant memory and private SSE order updates.');
   const hint={intent:'search',language:'hi',dish:'spicy tangy food',cuisine:'Street Food',avoid:[]};
   for(const prompt of ['khuch tikha chatpatta','kuch chatpata','कुछ चटपटा']){
-    const delhi=createUser({city:'Delhi',diet:'veg',budget:300}).user;
-    const result=chatTurn(delhi,prompt,null,hint);
+    const delhi=await testUser({city:'Delhi',diet:'veg',budget:300});
+    const result=await chatTurn(delhi,prompt,null,hint);
     assert.equal(result.options?.length,3);
     assert.ok(result.options.every(d=>d.spice_level>=3&&d.price<=300&&d.veg_type==='veg'));
     assert.equal(result.cart.total,0);
   }
-  const named=chatTurn(createUser({city:'Delhi',diet:'veg',budget:300}).user,'tikha paneer');
+  const named=await chatTurn(await testUser({city:'Delhi',diet:'veg',budget:300}),'tikha paneer');
   assert.ok(named.options?.length&&named.options.every(d=>/paneer/i.test(d.name)));
-  const restricted=createUser({city:'Delhi',diet:'veg',budget:300,allergens:['dairy']}).user;
+  const restricted=await testUser({city:'Delhi',diet:'veg',budget:300,allergens:['dairy']});
   const mood={...hint,preferred:['Chilli Paneer','Schezwan Fried Rice'],dish:'',cuisine:'',avoid:['peanut'],budget:200};
-  const match=chatTurn(restricted,'surprise me with comfort food',null,mood);
+  const match=await chatTurn(restricted,'surprise me with comfort food',null,mood);
   assert.match(match.options[0].name,/Schezwan Fried Rice/);
-  const alt=chatTurn(restricted,'pizza instead',null,{...mood,intent:'refine',dish:'pizza',budget:0,avoid:[]});
+  const alt=await chatTurn(restricted,'pizza instead',null,{...mood,intent:'refine',dish:'pizza',budget:0,avoid:[]});
   assert.match(alt.text,/Exact dish nahi mili/);
   assert.ok(alt.options.length&&alt.options.every(o=>o.price<=200&&!/paneer/i.test(o.name)
     &&!dishes.find(d=>d.id===o.id).allergens.includes('peanut')));
   assert.equal(alt.cart.total,0);
-  assert.ok(chatTurn(restricted,'1').confirmation_id);
+  assert.ok((await chatTurn(restricted,'1')).confirmation_id);
   console.log('Passed HTTP auth, MCP schemas, filters, isolation, checkout, lifecycle, Hinglish, quantity and memory checks.');
 }finally{server.close();}

@@ -1,3 +1,5 @@
+import {openStorage} from './storage.mjs';
+import {usualDish,restoreGuestCart} from './commerce.mjs';
 import {runTool} from './tools.mjs';
 import {outputs,validateInput} from './schemas.mjs';
 import http from 'node:http';
@@ -10,7 +12,9 @@ import { resetChat, chatWithLanguage } from './agent.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../public');
 const envFile=path.resolve(root,'../.env');
 if(fs.existsSync(envFile)&&process.loadEnvFile)process.loadEnvFile(envFile);
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+const standalone=process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url);
+await openStorage(db,!standalone);
+if(standalone){
   console.log(process.env.GEMINI_API_KEY?.trim()
     ? 'Gemini key loaded. Verify a free-text search in Genie Activity.'
     : 'Local parser active. Set GEMINI_API_KEY in .env and restart to enable Gemini.');
@@ -41,7 +45,7 @@ async function handleMcp(req,res){
   const user=requireUser(req),a=msg.params?.arguments||{},name=msg.params?.name;let result;
   try{
     validateInput(tools.find(t=>t.name===name),a);
-    result=runTool(user,name,a);
+    result=await runTool(user,name,a);
     if(name==='search_restaurants')result={restaurants:result};
     if(name==='cancel_order')publishOrder(result);
     return ok(res,mcpResult(msg.id,result));
@@ -56,8 +60,12 @@ export const server=http.createServer(async(req,res)=>{
   if(route==='/health')return ok(res,{ok:true,...dataCounts()});
   if(route==='/mcp'&&req.method==='POST')return await handleMcp(req,res);
   if(route==='/mcp'&&req.method==='GET'){if(!userForToken(authHeader(req)))return send(res,401,{error:'Valid bearer token required.'});res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache','connection':'keep-alive','access-control-allow-origin':'*'});res.write(': Twiggy MCP event stream ready\n\n');return res.end();}
-  if(route==='/api/eval/token'&&req.method==='POST'){const b=await body(req);const {token}=createUser(b);return ok(res,{token},201);}
-  if(route==='/api/auth/signup'&&req.method==='POST'){const b=await body(req);if(typeof b.email!=='string'||!/^\S+@\S+\.\S+$/.test(b.email)||typeof b.password!=='string'||b.password.length<8)return send(res,400,{error:'Email and password (8+ characters) are required.'});if([...db.users.values()].some(u=>u.email===b.email.trim().toLowerCase()))return send(res,409,{error:'An account with that email already exists.'});const {user,token}=createUser(b.profile||{},b);return ok(res,{token,user:safeUser(user)},201);}
+  if((route==='/api/auth/guest'||route==='/api/eval/token')&&req.method==='POST'){
+    const kind=route==='/api/eval/token'?'eval':'guest';
+    const {token}=await createUser(await body(req),{},kind);
+    return ok(res,{token},201);
+  }
+  if(route==='/api/auth/signup'&&req.method==='POST'){const b=await body(req);if(typeof b.email!=='string'||!/^\S+@\S+\.\S+$/.test(b.email)||typeof b.password!=='string'||b.password.length<8)return send(res,400,{error:'Email and password (8+ characters) are required.'});if([...db.users.values()].some(u=>u.email===b.email.trim().toLowerCase()))return send(res,409,{error:'An account with that email already exists.'});const {user,token}=await createUser(b.profile||{},{email:b.email,password:b.password});return ok(res,{token,user:safeUser(user)},201);}
   if(route==='/api/auth/login'&&req.method==='POST'){const b=await body(req),user=typeof b.password==="string"&&login(b.email,b.password);if(!user)return send(res,401,{error:'Email or password was not accepted.'});return ok(res,{token:issueToken(user),user:safeUser(user)});}
   if(route.startsWith('/api/')&&route!=='/api/chat/stream'){
    const user=requireUser(req);const p=route.split('/').filter(Boolean);
@@ -67,11 +75,18 @@ export const server=http.createServer(async(req,res)=>{
      return ok(res,{ok:true});
    }
    if(route==='/api/me'&&req.method==='PATCH'){
-     const profile=updateProfile(user,await body(req));
+     const profile=await updateProfile(user,await body(req));
      resetChat(user);
      return ok(res,{profile});
    }
-   if(route==='/api/me')return ok(res,{user:safeUser(user)});
+   if(route==='/api/me')return ok(res,{user:safeUser(user),usual:usualDish(user)});
+   if(route==='/api/cart/restore'&&req.method==='POST'){
+     const guest=userForToken((await body(req)).guestToken);
+     const cart=restoreGuestCart(user,guest);
+     resetChat(guest);
+     resetChat(user);
+     return ok(res,cart);
+   }
    if(route==='/api/restaurants')return ok(res,searchRestaurants(user,Object.fromEntries(url.searchParams)));
    if(p[1]==='restaurants'&&p[3]==='menu')return ok(res,getMenu(user,p[2],Object.fromEntries(url.searchParams)));
    if(route==='/api/cart'&&req.method==='GET')return ok(res,viewCart(user));
@@ -79,7 +94,7 @@ export const server=http.createServer(async(req,res)=>{
    if(p[1]==='cart'&&p[2]==='items'&&req.method==='PATCH'){const b=await body(req);return ok(res,setCartItem(user,p[3],b.quantity));}
    if(route==='/api/orders/preview'&&req.method==='POST')return ok(res,previewOrder(user));
    if(route==='/api/orders'&&req.method==='GET')return ok(res,listOrders(user));
-   if(route==='/api/orders'&&req.method==='POST'){const b=await body(req);return ok(res,placeOrder(user,b.confirmation_id,b.confirm_above_2000),201);}
+   if(route==='/api/orders'&&req.method==='POST'){const b=await body(req);return ok(res,await placeOrder(user,b.confirmation_id,b.confirm_above_2000),201);}
    if(p[1]==='orders'&&p[3]==='stream'&&req.method==='GET'){
     const order=trackOrder(user,p[2]);
     res.writeHead(200,{'content-type':'text/event-stream; charset=utf-8','cache-control':'no-cache, no-transform','connection':'keep-alive','x-accel-buffering':'no','access-control-allow-origin':'*'});
@@ -90,7 +105,7 @@ export const server=http.createServer(async(req,res)=>{
     return;
    }
    if(p[1]==='orders'&&p.length===3&&req.method==='GET')return ok(res,trackOrder(user,p[2]));
-   if(p[1]==='orders'&&p[3]==='cancel'&&req.method==='POST'){const order=cancelOrder(user,p[2]);publishOrder(order);return ok(res,order);}
+   if(p[1]==='orders'&&p[3]==='cancel'&&req.method==='POST'){const order=await cancelOrder(user,p[2]);publishOrder(order);return ok(res,order);}
   }
   if(route==='/api/chat/stream'&&req.method==='POST'){
    const user=requireUser(req),b=await body(req);if(typeof b.text!=='string'||!b.text.trim())return send(res,400,{error:'text is required'});
@@ -108,8 +123,12 @@ export const server=http.createServer(async(req,res)=>{
  }catch(e){return send(res,e.status||500,{error:e.message||'Internal server error'});}
 });
 function publishOrder(order){const listeners=orderStreams.get(order.id);if(!listeners)return;const payload=`event: status\ndata: ${JSON.stringify(order)}\n\n`;for(const res of listeners){try{res.write(payload);if(['DELIVERED','CANCELLED'].includes(order.status))res.end();}catch{listeners.delete(res);}}if(['DELIVERED','CANCELLED'].includes(order.status)||!listeners.size)orderStreams.delete(order.id);}
-setInterval(()=>{
-  for(const order of advanceOrders())publishOrder(order);
+let advancing=false;
+setInterval(async()=>{
+  if(advancing)return;
+  advancing=true;
+  try{for(const order of await advanceOrders())publishOrder(order);}
+  finally{advancing=false;}
   for(const [key,c] of db.confirmations)if(c.used||c.expires_at<=Date.now())db.confirmations.delete(key);
 },1000).unref();
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))server.listen(port,'0.0.0.0',()=>console.log(`Twiggy Genie listening on ${port}; MCP endpoint /mcp`));
+if(standalone)server.listen(port,'0.0.0.0',()=>console.log(`Twiggy Genie listening on ${server.address().port}; MCP endpoint /mcp`));

@@ -10,7 +10,9 @@ flowchart LR
   MCP --> Tools
   Tools --> Commerce[Commerce functions]
   Commerce --> Catalog[(Seeded JSON catalog)]
-  Commerce --> State[(In-process user, cart, order state)]
+  Commerce --> State[(Single-process cache, sessions and carts)]
+  Commerce --> Store[(SQLite or hosted Turso)]
+  Simulator --> Store
   Simulator[30 second status simulator] --> State
   State -->|status changes| Events[Authenticated order SSE]
   Events -->|push status into chat| Browser
@@ -24,6 +26,8 @@ flowchart LR
 - `Cart`: one per user; item rows retain dish / restaurant IDs, price, quantity, allergen and delivery ETA snapshots.
 - `Order`: UUID-like public ID, owner user ID, copied cart lines, total, current status and timestamped history.
 - `Confirmation`: random opaque ID, owner, exact cart snapshot, five-minute expiry and consumed flag.
+
+The accounts table holds registered users, profile JSON and salted password hashes. The orders table references accounts by user ID and stores immutable purchased items alongside status history in a JSON snapshot. The server reloads these rows at startup. Orders count once per dish ID, regardless of quantity. The recommendation excludes cancelled orders and checks current eligibility. Browser guests cannot preview or place orders. Evaluation tokens remain isolated and can exercise simulated checkout.
 
 The supplied JSON files remain the catalog source of truth. No data is written to them at runtime.
 
@@ -45,7 +49,7 @@ ETA uses Haversine distance from the restaurant to profile coordinates, assuming
 
 ## Trade-offs
 
-- The project uses only Node built-ins and JSON seed files so the evaluator can run it without provisioning a database or model key. Runtime state is process-local and does not survive restarts; use Postgres and a durable queue for a multi-instance service.
+- The single-process cache loads registered accounts and order history at startup. Writes to SQLite or Turso complete before success is returned. The simulator retries failed status updates. Sessions, carts, confirmations and guest/evaluation users are temporary. This suits a small dataset. Multiple workers would require transactional shared carts, confirmations, database-backed reads and coordinated order transitions.
 - Gemini receives the current request, a flag for previous search availability and an enum of base dish names. Preferred names influence ranking only. The server retains the previous query for follow-ups and checks budget, ETA, diet and exclusions locally. When a named dish has no matches, the server can drop the name constraint and label the results as alternatives. The model cannot issue tool calls or confirm a cart. Missing credentials, malformed responses, provider errors and timeouts fall back to local parsing.
 - After Genie places an order, the browser opens an authenticated SSE stream for that user-owned order. The 30-second simulator pushes each new lifecycle status into the chat; the stream closes when the order is delivered or cancelled.
 - MCP uses the Streamable HTTP JSON-RPC request/response flow directly, with bearer auth on every request. This avoids an SDK runtime dependency; clients should send the MCP initialize handshake before tools/list and tools/call.
