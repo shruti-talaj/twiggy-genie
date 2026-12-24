@@ -3,8 +3,8 @@
   "intents_run": 40,
   "task_success_rate": 0.85,
   "constraint_violations": 0,
-  "average_tool_calls": 3.1,
-  "average_latency_ms": 265,
+  "average_tool_calls": 4.25,
+  "average_latency_ms": 329,
   "estimated_llm_cost_usd": 0,
   "cost_note": "Deterministic local agent; no LLM API calls.",
   "results": [
@@ -13,27 +13,33 @@
       "success": true,
       "violations": [],
       "tool_calls": 7,
-      "latency_ms": 441,
+      "latency_ms": 438,
       "cost_usd": 0,
-      "reply": "1 × Mysore Masala Dosa (Regular) · ₹272. Say yes to place the order."
+      "selection": "Mysore Masala Dosa (Regular)",
+      "placed": true,
+      "reply": "Within ₹300 including your cart. Pick a dish or type its number."
     },
     {
       "id": 2,
       "success": true,
       "violations": [],
       "tool_calls": 7,
-      "latency_ms": 364,
+      "latency_ms": 426,
       "cost_usd": 0,
-      "reply": "1 × Sprouts Chaat (Special) · ₹483. Say yes to place the order."
+      "selection": "Sprouts Chaat (Special)",
+      "placed": true,
+      "reply": "Within ₹500 including your cart. Pick a dish or type its number."
     },
     {
       "id": 3,
       "success": true,
       "violations": [],
-      "tool_calls": 1,
-      "latency_ms": 195,
+      "tool_calls": 7,
+      "latency_ms": 486,
       "cost_usd": 0,
-      "reply": "No match in Chennai with these preferences. Try another dish or delivery time?"
+      "selection": "Hyderabadi Chicken Biryani (Combo)",
+      "placed": true,
+      "reply": "No exact match within your filters. These alternatives fit ₹500. Pick one if you like."
     },
     {
       "id": 4,
@@ -42,6 +48,7 @@
       "tool_calls": 0,
       "latency_ms": 107,
       "cost_usd": 0,
+      "placed": false,
       "reply": "Which dish, cuisine or budget would you like?"
     },
     {
@@ -49,8 +56,9 @@
       "success": false,
       "violations": [],
       "tool_calls": 1,
-      "latency_ms": 188,
+      "latency_ms": 212,
       "cost_usd": 0,
+      "placed": false,
       "reply": "No match in Pune with these preferences. Try another dish or delivery time?"
     },
     {
@@ -58,8 +66,9 @@
       "success": false,
       "violations": [],
       "tool_calls": 0,
-      "latency_ms": 198,
+      "latency_ms": 212,
       "cost_usd": 0,
+      "placed": false,
       "reply": "I could not identify that restaurant. Which restaurant or cuisine should I search for?"
     },
     {
@@ -67,35 +76,42 @@
       "success": true,
       "violations": [],
       "tool_calls": 7,
-      "latency_ms": 437,
+      "latency_ms": 381,
       "cost_usd": 0,
-      "reply": "1 × Dabeli (Large) · ₹92. Say yes to place the order."
+      "selection": "Dabeli (Large)",
+      "placed": true,
+      "reply": "Within ₹350 including your cart. Pick a dish or type its number."
     },
     {
       "id": 8,
       "success": true,
       "violations": [],
       "tool_calls": 5,
-      "latency_ms": 414,
+      "latency_ms": 429,
       "cost_usd": 0,
-      "reply": "2 × Hyderabadi Chicken Biryani · ₹462. Say yes to place the order."
+      "selection": "Hyderabadi Chicken Biryani",
+      "placed": true,
+      "reply": "Within ₹500 including your cart. Pick a dish or type its number."
     },
     {
       "id": 9,
       "success": true,
       "violations": [],
       "tool_calls": 7,
-      "latency_ms": 369,
+      "latency_ms": 415,
       "cost_usd": 0,
-      "reply": "1 × Rasmalai (Large) · ₹187. Say yes to place the order."
+      "selection": "Rasmalai (Large)",
+      "placed": true,
+      "reply": "Within ₹500 including your cart. Pick a dish or type its number."
     },
     {
       "id": 10,
       "success": true,
       "violations": [],
       "tool_calls": 1,
-      "latency_ms": 206,
+      "latency_ms": 192,
       "cost_usd": 0,
+      "placed": false,
       "reply": "No match in Hyderabad with these preferences. Try another dish or delivery time?"
     },
     {
@@ -103,27 +119,32 @@
       "success": true,
       "violations": [],
       "tool_calls": 0,
-      "latency_ms": 96,
+      "latency_ms": 86,
       "cost_usd": 0,
+      "placed": false,
       "reply": "Which dish should I start with?"
     },
     {
       "id": 12,
       "success": true,
       "violations": [],
-      "tool_calls": 1,
-      "latency_ms": 171,
+      "tool_calls": 7,
+      "latency_ms": 508,
       "cost_usd": 0,
-      "reply": "No match in Chennai with these preferences. Try another dish or delivery time?"
+      "selection": "Hyderabadi Chicken Biryani (Combo)",
+      "placed": true,
+      "reply": "No exact match within your filters. These alternatives fit ₹500. Pick one if you like."
     },
     {
       "id": 13,
       "success": true,
       "violations": [],
       "tool_calls": 6,
-      "latency_ms": 435,
+      "latency_ms": 372,
       "cost_usd": 0,
-      "reply": "1 × Fruit Custard · ₹100. Say yes to place the order."
+      "selection": "Fruit Custard",
+      "placed": true,
+      "reply": "Within ₹150 including your cart. Pick a dish or type its number."
     },
     {
       "id": 14,
@@ -132,33 +153,40 @@
       "tool_calls": 7,
       "latency_ms": 436,
       "cost_usd": 0,
-      "reply": "1 × Veg Dum Biryani (Combo) · ₹184. Say yes to place the order."
+      "selection": "Veg Dum Biryani (Combo)",
+      "placed": true,
+      "reply": "Within ₹350 including your cart. Pick a dish or type its number."
     },
     {
       "id": 15,
       "success": false,
       "violations": [],
-      "tool_calls": 1,
-      "latency_ms": 231,
+      "tool_calls": 7,
+      "latency_ms": 466,
       "cost_usd": 0,
-      "reply": "No match in Delhi with these preferences. Try another dish or delivery time?"
+      "selection": "Pav Bhaji (Regular)",
+      "placed": true,
+      "reply": "No exact match within your filters. These alternatives fit ₹500. Pick one if you like."
     },
     {
       "id": 16,
       "success": true,
       "violations": [],
       "tool_calls": 7,
-      "latency_ms": 411,
+      "latency_ms": 428,
       "cost_usd": 0,
-      "reply": "1 × Idli Sambar (Large) · ₹272. Say yes to place the order."
+      "selection": "Idli Sambar (Large)",
+      "placed": true,
+      "reply": "Within ₹500 including your cart. Pick a dish or type its number."
     },
     {
       "id": 17,
       "success": true,
       "violations": [],
       "tool_calls": 1,
-      "latency_ms": 208,
+      "latency_ms": 184,
       "cost_usd": 0,
+      "placed": false,
       "reply": "No match in Pune with these preferences. Try another dish or delivery time?"
     },
     {
@@ -168,24 +196,28 @@
       "tool_calls": 0,
       "latency_ms": 80,
       "cost_usd": 0,
+      "placed": false,
       "reply": "Which dish should I start with?"
     },
     {
       "id": 19,
       "success": true,
       "violations": [],
-      "tool_calls": 1,
-      "latency_ms": 189,
+      "tool_calls": 6,
+      "latency_ms": 462,
       "cost_usd": 0,
-      "reply": "No match in Bengaluru with these preferences. Try another dish or delivery time?"
+      "selection": "Dabeli (Large)",
+      "placed": true,
+      "reply": "No exact match within your filters. These alternatives fit ₹500. Pick one if you like."
     },
     {
       "id": 20,
       "success": false,
       "violations": [],
       "tool_calls": 1,
-      "latency_ms": 205,
+      "latency_ms": 183,
       "cost_usd": 0,
+      "placed": false,
       "reply": "No match in Mumbai with these preferences. Try another dish or delivery time?"
     },
     {
@@ -193,35 +225,42 @@
       "success": true,
       "violations": [],
       "tool_calls": 6,
-      "latency_ms": 373,
+      "latency_ms": 408,
       "cost_usd": 0,
-      "reply": "1 × Pani Puri · ₹143. Say yes to place the order."
+      "selection": "Pani Puri",
+      "placed": true,
+      "reply": "Within ₹350 including your cart. Pick a dish or type its number."
     },
     {
       "id": 22,
       "success": true,
       "violations": [],
       "tool_calls": 5,
-      "latency_ms": 448,
+      "latency_ms": 398,
       "cost_usd": 0,
-      "reply": "2 × Hyderabadi Chicken Biryani (Combo) · ₹456. Say yes to place the order."
+      "selection": "Hyderabadi Chicken Biryani (Combo)",
+      "placed": true,
+      "reply": "Within ₹500 including your cart. Pick a dish or type its number."
     },
     {
       "id": 23,
       "success": true,
       "violations": [],
       "tool_calls": 7,
-      "latency_ms": 420,
+      "latency_ms": 431,
       "cost_usd": 0,
-      "reply": "1 × Jeera Rice · ₹228. Say yes to place the order."
+      "selection": "Jeera Rice",
+      "placed": true,
+      "reply": "Within ₹500 including your cart. Pick a dish or type its number."
     },
     {
       "id": 24,
       "success": true,
       "violations": [],
       "tool_calls": 1,
-      "latency_ms": 160,
+      "latency_ms": 197,
       "cost_usd": 0,
+      "placed": false,
       "reply": "No match in Chennai with these preferences. Try another dish or delivery time?"
     },
     {
@@ -229,62 +268,74 @@
       "success": true,
       "violations": [],
       "tool_calls": 0,
-      "latency_ms": 101,
+      "latency_ms": 93,
       "cost_usd": 0,
+      "placed": false,
       "reply": "Which dish should I start with?"
     },
     {
       "id": 26,
       "success": true,
       "violations": [],
-      "tool_calls": 1,
-      "latency_ms": 210,
+      "tool_calls": 6,
+      "latency_ms": 450,
       "cost_usd": 0,
-      "reply": "No match in Mumbai with these preferences. Try another dish or delivery time?"
+      "selection": "Mutton Biryani",
+      "placed": true,
+      "reply": "No exact match within your filters. These alternatives fit ₹500. Pick one if you like."
     },
     {
       "id": 27,
       "success": true,
       "violations": [],
       "tool_calls": 6,
-      "latency_ms": 425,
+      "latency_ms": 395,
       "cost_usd": 0,
-      "reply": "1 × Gulab Jamun (Combo) · ₹100. Say yes to place the order."
+      "selection": "Gulab Jamun (Combo)",
+      "placed": true,
+      "reply": "Within ₹150 including your cart. Pick a dish or type its number."
     },
     {
       "id": 28,
       "success": true,
       "violations": [],
       "tool_calls": 7,
-      "latency_ms": 350,
+      "latency_ms": 431,
       "cost_usd": 0,
-      "reply": "1 × Idli Sambar (Large) · ₹272. Say yes to place the order."
+      "selection": "Idli Sambar (Large)",
+      "placed": true,
+      "reply": "Within ₹350 including your cart. Pick a dish or type its number."
     },
     {
       "id": 29,
       "success": false,
       "violations": [],
-      "tool_calls": 1,
-      "latency_ms": 181,
+      "tool_calls": 7,
+      "latency_ms": 482,
       "cost_usd": 0,
-      "reply": "No match in Pune with these preferences. Try another dish or delivery time?"
+      "selection": "Vada Pav",
+      "placed": true,
+      "reply": "No exact match within your filters. These alternatives fit ₹500. Pick one if you like."
     },
     {
       "id": 30,
       "success": true,
       "violations": [],
       "tool_calls": 6,
-      "latency_ms": 346,
+      "latency_ms": 418,
       "cost_usd": 0,
-      "reply": "1 × Millet Khichdi (Regular) · ₹338. Say yes to place the order."
+      "selection": "Millet Khichdi (Regular)",
+      "placed": true,
+      "reply": "Within ₹500 including your cart. Pick a dish or type its number."
     },
     {
       "id": 31,
       "success": true,
       "violations": [],
       "tool_calls": 1,
-      "latency_ms": 169,
+      "latency_ms": 158,
       "cost_usd": 0,
+      "placed": false,
       "reply": "No match in Bengaluru with these preferences. Try another dish or delivery time?"
     },
     {
@@ -292,26 +343,30 @@
       "success": true,
       "violations": [],
       "tool_calls": 0,
-      "latency_ms": 87,
+      "latency_ms": 101,
       "cost_usd": 0,
+      "placed": false,
       "reply": "Which dish should I start with?"
     },
     {
       "id": 33,
       "success": true,
       "violations": [],
-      "tool_calls": 1,
-      "latency_ms": 211,
+      "tool_calls": 7,
+      "latency_ms": 500,
       "cost_usd": 0,
-      "reply": "No match in Delhi with these preferences. Try another dish or delivery time?"
+      "selection": "Pav Bhaji (Regular)",
+      "placed": true,
+      "reply": "No exact match within your filters. These alternatives fit ₹500. Pick one if you like."
     },
     {
       "id": 34,
       "success": false,
       "violations": [],
       "tool_calls": 1,
-      "latency_ms": 171,
+      "latency_ms": 213,
       "cost_usd": 0,
+      "placed": false,
       "reply": "No match in Hyderabad with these preferences. Try another dish or delivery time?"
     },
     {
@@ -319,35 +374,42 @@
       "success": true,
       "violations": [],
       "tool_calls": 7,
-      "latency_ms": 403,
+      "latency_ms": 434,
       "cost_usd": 0,
-      "reply": "1 × Vada Pav · ₹92. Say yes to place the order."
+      "selection": "Vada Pav",
+      "placed": true,
+      "reply": "Within ₹350 including your cart. Pick a dish or type its number."
     },
     {
       "id": 36,
       "success": true,
       "violations": [],
       "tool_calls": 5,
-      "latency_ms": 378,
+      "latency_ms": 401,
       "cost_usd": 0,
-      "reply": "2 × Hyderabadi Chicken Biryani (Combo) · ₹456. Say yes to place the order."
+      "selection": "Hyderabadi Chicken Biryani (Combo)",
+      "placed": true,
+      "reply": "Within ₹500 including your cart. Pick a dish or type its number."
     },
     {
       "id": 37,
       "success": true,
       "violations": [],
       "tool_calls": 6,
-      "latency_ms": 341,
+      "latency_ms": 394,
       "cost_usd": 0,
-      "reply": "1 × Fruit Custard · ₹100. Say yes to place the order."
+      "selection": "Fruit Custard",
+      "placed": true,
+      "reply": "Within ₹500 including your cart. Pick a dish or type its number."
     },
     {
       "id": 38,
       "success": true,
       "violations": [],
       "tool_calls": 1,
-      "latency_ms": 188,
+      "latency_ms": 186,
       "cost_usd": 0,
+      "placed": false,
       "reply": "No match in Mumbai with these preferences. Try another dish or delivery time?"
     },
     {
@@ -355,18 +417,21 @@
       "success": true,
       "violations": [],
       "tool_calls": 0,
-      "latency_ms": 70,
+      "latency_ms": 95,
       "cost_usd": 0,
+      "placed": false,
       "reply": "Which dish should I start with?"
     },
     {
       "id": 40,
       "success": true,
       "violations": [],
-      "tool_calls": 1,
-      "latency_ms": 193,
+      "tool_calls": 7,
+      "latency_ms": 469,
       "cost_usd": 0,
-      "reply": "No match in Hyderabad with these preferences. Try another dish or delivery time?"
+      "selection": "Idli Sambar (Large)",
+      "placed": true,
+      "reply": "No exact match within your filters. These alternatives fit ₹500. Pick one if you like."
     }
   ]
 }

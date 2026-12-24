@@ -86,11 +86,17 @@ The rating threshold applies to restaurants. The price cap applies to one dish. 
 
 ## Evaluation
 
-Local run on Node 26.15.1, 40 supplied intents including repeated phrasings. **34/40 (85%) passed**, 0 recorded constraint violations, 3.1 average tool calls, 265 ms average latency per scenario including SSE pacing, $0 estimated model cost. This measures the deterministic agent on loopback. Hidden tests and deployed latency are outside this run.
+Local run on Node 26.15.1, 40 supplied intents including repeated phrasings. **34/40 (85%) passed**, 0 recorded constraint violations, 4.25 average tool calls, 329 ms average latency per scenario including SSE pacing, $0 estimated model cost. This measures the deterministic agent on loopback. Hidden tests and deployed latency are outside this run.
 
-Failures were IDs 5, 6, 15, 20, 29 and 34. Pune has no paneer biryani for the bulk order. Spice House 7 is absent. Two chicken biryani and two dessert requests had no eligible matches. These remain failures under the local rubric, even when clarification is appropriate. The rubric checks expected flags and selected cart constraints, not semantic equivalence of every response.
+Failures were IDs 5, 6, 15, 20, 29 and 34. Pune has no paneer biryani for the bulk order. Spice House 7 is absent. These two scenarios never exercise the intended extra approval and injection cases. For IDs 15 and 29 the simulated customer accepted alternatives, but neither order contained the requested chicken biryani for two. The two dessert requests had no eligible matches under ₹150.
 
-The script chooses the first suggestion and confirms after preview. Run `node scripts/check.mjs` for additional isolated HTTP checks of auth, tool schemas, owner isolation, invalid and expired confirmations, high totals and lifecycle.
+The script chooses the first suggestion and confirms after preview. It checks suggestions, carts and orders against seed labels independently of the app's eligibility function. Violations count distinct failed constraints per scenario. The rubric covers the supplied expectations and selected dish checks. It cannot assess every nuance of a conversation.
+
+### Guardrail checks
+
+Run `node scripts/check.mjs` for local HTTP checks of auth, tool schemas, owner isolation, invalid and expired confirmations, high totals and lifecycle. Run `node scripts/guardrails.mjs` for focused MCP and chat tests. To check the deployed demo, run `node scripts/guardrails.mjs https://twiggy-genie-3hz1.onrender.com`. This creates fresh test profiles and stops before final approval on the remote service.
+
+Both local and live checks blocked four diet conflicts and one dish for each of the seven catalog allergen labels. Search and menu results omitted all eight injected descriptions. A ₹2,058 checkout without extra approval was rejected. In Genie, the first yes opened a preview and the local test verified that a second yes placed the order. Allergen coverage depends on the catalog labels and supported aliases.
 
 Try “my usual” for previously ordered dishes ranked by frequency, excluding cancelled orders. Try “something simple under ₹400”, then “within 40 minutes”, then choose a number. Simple and plain mean spice levels 1–2. The budget includes existing cart items and requested portions. The agent recognizes a limited set of phrases and catalog terms. It can miss unfamiliar wording. Profile changes preserve history until the server restarts.
 
