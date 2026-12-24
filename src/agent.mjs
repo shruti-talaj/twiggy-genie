@@ -1,9 +1,18 @@
+import {interpretFood} from './language.mjs';
 import { randomUUID } from 'node:crypto';
-import { listOrders, updateProfile, dishes, restaurants, searchRestaurants, getMenu, addToCart, viewCart, setCartItem, previewOrder, placeOrder, deliveryEta, isDishAllowed } from './commerce.mjs';
+import { listOrders, updateProfile, dishes, restaurants, viewCart, deliveryEta, isDishAllowed } from './commerce.mjs';
+
+import {runTool} from './tools.mjs';
 
 const pending = new Map();
-const yes = /^(?:yes|yeah|yep|confirm|place it|place the order|go ahead|do it|order it|yes yes|yes order|yes kar do)[.!।]*$/;
+const yes = /^(?:yes|yes please|yes order|yes kar do)[.!।]*$/;
 const no = /^(?:no|cancel|stop|mat karo|रद्द करो)[.!।]*$/;
+// Keep temporary meal constraints separate from the saved account profile.
+const cartRules=new WeakMap();
+function rememberRules(user,id,query){
+  if(!cartRules.has(user))cartRules.set(user,new Map());
+  cartRules.get(user).set(id,query);
+}
 export function resetChat(user){pending.delete(user.id);}
 const allergyWords = ['peanut','shellfish','dairy','milk','paneer','panner','gluten','wheat','soy','tree nut','almond','cashew','sesame','egg'];
 
@@ -60,7 +69,7 @@ function parseRequest(user, intent, previous) {
   const excluded=[];
   let terms=text.replace(/\b(?:no|without|avoid|allergic to)\s+([a-z]+)\s+(?:or|and)\s+([a-z]+)/g,'without $1 without $2');
   const dessert=/\b(?:desserts?|sweet|meetha)\b/.test(text);
-  const venue=restaurants.find(r=>text.includes(r.name.toLowerCase()) && new RegExp(r.name.replace(/[.*+?^$()|[\]\\]/g,'\\  let terms=text;')+'\\b','i').test(text));
+  const venue=restaurants.find(r=>new RegExp('\\b'+r.name.replace(/[.*+?^$()|[\]\\]/g,'\\$&')+'\\b','i').test(text));
   for(const word of [...allergyWords,'soya','lactose']){
     const pattern=new RegExp('\\b(?:(?:no|without|avoid|allergic to|allergy to|cannot eat|can.t eat)\\s+'+word+'s?|'+word+'s?[- ]+(?:free|se allergy|से allergy|no|allergy|ke without|के without))\\b','g');
     terms=terms.replace(pattern,()=>{excluded.push(word);return ' ';});
@@ -100,42 +109,106 @@ function matches(d,user,q) {
   return q.words.every(w=>hay.includes(w));
 }
 
-export function chatTurn(user, text, selectionId) {
+const pageSize=3;
+function browseAction(text){
+  const phrase=text.trim().toLowerCase().replace(/[.!?।]+$/,'').trim();
+  if(/^(?:previous|back|previous (?:options|dishes)|pichle options)$/.test(phrase))return 'back';
+  if(/^(?:all ratings|show all ratings)$/.test(phrase))return 'all';
+  if(/^(?:show )?(?:4\+|4\+ only|4\+ rated|4 stars and above)$/.test(phrase))return 'four';
+  if(/^(?:(?:show|give|suggest)(?: me)? )?(?:more|next|other|different|another|more good|more top rated|more highly rated)(?: 3)?(?: options| dishes| choices| suggestions| results)?(?: with good ratings?)?(?: please)?$/.test(phrase)
+    || /^(?:something else|anything else|aur|aur dikhao|aur batao|aur options|kuch aur|kuch aur dikhao|और दिखाओ|कुछ और)$/.test(phrase))return 'more';
+  return null;
+}
+
+// Keep all state-changing commands on the synchronous, original-text path.
+export async function chatWithLanguage(user,text,selectionId){
+  const t=normalizeIntentText(text);
+  const local=selectionId||browseAction(text)||yes.test(t)||no.test(t)
+    ||getDietPreference(t)||/^(?:option|number|#)?\s*\d+$/.test(t)
+    ||/^(?:yes\b|confirm\b|preview cart|make it|set to|change to|swap|replace|badal|please swap|please replace|less spicy|kam spicy|do kar do|दो कर दो)/.test(t)
+    ||/\b(?:usual|reorder|order again|wahi wala)\b/.test(t)
+    ||restaurants.some(r=>'show me '+r.cuisine.toLowerCase()===t);
+  if(local)return chatTurn(user,text,selectionId);
+  if(!process.env.GEMINI_API_KEY?.trim()){
+    return {...chatTurn(user,text,selectionId),parser:'Local parser (Gemini not configured)'};
+  }
+  const before=pending.get(user.id);
+  const profile=user.profile;
+  const hints=await interpretFood(text);
+  if(before!==pending.get(user.id)||profile!==user.profile)
+    throw new Error('Your conversation changed. Please send your request again.');
+  const result=chatTurn(user,text,selectionId,hints);
+  result.parser=hints?'Gemini':'Local fallback';
+  return result;
+}
+
+function enrichSearch(q,hints,previous){
+  if(!hints||hints.intent==='clarify')return;
+  const prev=hints.intent==='refine'?previous:null;
+  const keywords=hints.dish.toLowerCase().split(/[\s-]+/).filter(Boolean);
+  if(!q.words.length)q.words=keywords.length?keywords:prev?.words??[];
+  q.cuisine ||= hints.cuisine||prev?.cuisine;
+  q.diet ||= hints.diet||prev?.diet;
+  q.spice ||= hints.spice||prev?.spice;
+  // A model hint can tighten a limit or add an exclusion, never relax a local rule.
+  q.excluded=[...new Set([...q.excluded,...(prev?.excluded||[]),...hints.avoid])];
+  q.budget=Math.min(q.budget,hints.budget||Infinity,prev?.budget??Infinity);
+  q.maxEta=Math.min(q.maxEta,hints.minutes||Infinity,prev?.maxEta??Infinity);
+  if(q.quantity===1&&hints.quantity)q.quantity=hints.quantity;
+  q.specific ||= Boolean(q.words.length||q.cuisine||q.diet||q.spice||hints.minutes||hints.budget);
+}
+
+export function chatTurn(user, text, selectionId, hints=null) {
   const intent = normalizeIntentText(text).replace(/^ji (?:haan|yes)$/,'yes');
-  const hindi = wantsHindi(text)||pending.get(user.id)?.hindi;
+  const hindi = hints?.language==='hi'||wantsHindi(text)||pending.get(user.id)?.hindi;
   const say = (en, hi) => hindi ? hi : en;
 
   const toolCalls = [];
-  const call = (name,args,fn) => {
+  const call = (name,args) => {
     const started = Date.now();
-    try { const result = fn(); toolCalls.push({tool:name,input:args,output:result,duration_ms:Date.now()-started}); return result; }
+    try { const result = runTool(user,name,args); toolCalls.push({tool:name,input:args,output:result,duration_ms:Date.now()-started}); return result; }
     catch (e) { toolCalls.push({tool:name,input:args,error:e.message,duration_ms:Date.now()-started}); throw e; }
   };
   const prior=pending.get(user.id);
   const cart=viewCart(user);
+  const action=browseAction(text);
+  const currentList=prior?.options?.length?{options:prior.options,listId:prior.listId,browse:prior.browse}:{};
   const reply=(en,hi,extra={})=>({text:say(en,hi),toolCalls,cart:viewCart(user),...extra});
-  function preview(message, budgetAccepted=false) {
+  if(selectionId && selectionId!==prior?.listId)
+    return reply('Use the latest list of dishes.','Latest list se chuno.',currentList);
+  if(action && !prior?.options?.length)
+    return reply('Which dish or cuisine would you like to explore?','Kaunsi dish ya cuisine dekhni hai?',{clarifying:true});
+  if(action&&cart.total!==prior.browse.cartTotal){
+    pending.delete(user.id);
+    return reply('Your cart total changed. Please search again for updated prices.', 'Cart total badal gaya. Phir se search karo.',{clarifying:true});
+  }
+  if(action==='more'&&!prior.browse.hasMore)
+    return reply('These are the last matches. Try another cuisine or change your budget.','Ye aakhri matches hain. Doosri cuisine ya budget try karo.',currentList);
+  if(action==='back'&&!prior.browse.page)
+    return reply('These are the first results.','Ye pehle options hain.',currentList);
+  function preview(message, budgetAccepted=false, lastDishId=prior?.lastDishId) {
     const current=viewCart(user);
     if(!current.items.length)return reply('Your cart is empty. What would you like?','Cart khaali hai. Kya chahiye?');
+    const summary=current.items.map(i=>i.quantity+' × '+i.dish_name+' (₹'+i.price*i.quantity+')').join(', ')+' · ₹'+current.total;
     if(current.total>2000&&!budgetAccepted){
-      pending.set(user.id,{needsBudgetConfirm:true,cart:current,hindi});
-      return reply('Your total is ₹'+current.total+', above ₹2,000. Continue to preview?',
-        'Cart ₹'+current.total+' ka hai, ₹2,000 se zyada. Preview dekhein?',{clarifying:true,needsBudgetConfirm:true});
+      pending.set(user.id,{needsBudgetConfirm:true,cart:current,hindi,lastDishId,expires:Date.now()+300000});
+      return reply(message+summary+'. Above ₹2,000. Say yes to review before placing.',
+        message+summary+'. ₹2,000 se zyada hai. Preview ke liye haan bolo.',{clarifying:true,needsBudgetConfirm:true});
     }
-    const p=call('preview_order',{},()=>previewOrder(user));
-    pending.set(user.id,{...p,hindi,budgetAccepted,expires:Date.now()+p.expires_in_seconds*1000});
-    const summary=p.cart.items.map(i=>i.quantity+' × '+i.dish_name).join(', ')+' · ₹'+p.total;
+    const p=call('preview_order',{});
+    pending.set(user.id,{...p,hindi,budgetAccepted,lastDishId,expires:Date.now()+p.expires_in_seconds*1000});
     return reply(message+summary+'. Say yes to place the order.',message+summary+'. Order ke liye haan bolo.',{confirmation_id:p.confirmation_id});
   }
 
   if(yes.test(intent)||intent==='preview cart'){
-    if(prior?.options?.length && intent!=='preview cart')return reply('Choose a dish by number first.','Pehle dish ka number chuno.',{options:prior.options,listId:prior.listId});
+    if(prior?.options?.length && intent!=='preview cart')return reply('Choose a dish by number first.','Pehle dish ka number chuno.',currentList);
     if(intent==='preview cart'||!prior?.cart||JSON.stringify(cart.items)!==JSON.stringify(prior.cart.items)||Date.now()>=prior.expires)
       return preview('');
     if(prior.needsBudgetConfirm)return preview('',true);
     pending.delete(user.id);
     const args={confirmation_id:prior.confirmation_id,confirm_above_2000:prior.budgetAccepted};
-    const order=call('place_order',args,()=>placeOrder(user,args.confirmation_id,args.confirm_above_2000));
+    const order=call('place_order',args);
+    cartRules.delete(user);
     return reply('Order '+order.id+' placed.','Order '+order.id+' place ho gaya.',{order});
   }
   pending.delete(user.id);
@@ -146,38 +219,78 @@ export function chatTurn(user, text, selectionId) {
     return reply('Saved your '+diet+' preference. What would you like?',diet+' save kar diya. Kya chahiye?',{profile_updated:true,clarifying:true});
   }
   const number=intent.match(/^(?:option|number|#)?\s*(\d+)$/)?.[1];
-  if(number||selectionId||prior?.options?.some(o=>o.name.toLowerCase()===intent)){
+  if(!action&&(number||selectionId||prior?.options?.some(o=>o.name.toLowerCase()===intent))){
     const selected=number?prior?.options?.[Number(number)-1]:prior?.options?.find(o=>o.name.toLowerCase()===intent);
     if(!selected||selectionId&&selectionId!==prior.listId){
       if(prior)pending.set(user.id,prior);
-      return reply('Choose a number from the latest list.','Latest list se number chuno.',{options:prior?.options,listId:prior?.listId});
+      return reply('Choose a number from the latest list.','Latest list se number chuno.',currentList);
     }
     const q=prior.query,d=dishes.find(x=>x.id===selected.id);
     if(!d||!matches(d,user,q)||cart.total+d.price*q.quantity>q.budget)
       return reply('Please search again. The cart or available options changed.','Cart ya options badal gaye. Phir se search karo.');
-    call('add_to_cart',{dish_id:d.id,quantity:q.quantity},()=>addToCart(user,d.id,q.quantity));
-    return preview('');
+    call('add_to_cart',{dish_id:d.id,quantity:q.quantity});
+    rememberRules(user,d.id,q);
+    return preview('',false,d.id);
   }
-  const edit=intent.match(/^(?:make it|change to|set to) (two|\d+)$|^(?:do|2|दो) (?:kar do|कर दो)$/);
-  const swap=/^(?:swap|replace|badal)|^(?:less spicy|kam spicy|mild)$/.test(intent)&&!prior?.options;
+  const edit=intent.match(/^(?:please )?(?:make it|change (?:it )?to|set (?:it )?to|make that) (one|two|three|four|\d+)(?: please)?[.!]?$/)
+    ||intent.match(/^(?:isko )?(do|2|दो) (?:kar do|कर दो)[.!।]?$/);
+  const swap=/^(?:please )?(?:swap|replace|badal)\b/.test(intent)
+    || /^(?:less spicy|kam spicy|mild)$/.test(intent)&&!prior?.options;
   if(edit||swap){
-    const item=swap&&/paneer/.test(intent)?cart.items.find(i=>/paneer/i.test(i.dish_name)):cart.items.at(-1);
-    if(!item)return reply('Which dish should I start with?','Kaunsi dish chahiye?',{clarifying:true});
-    if(edit){
-      const quantity=Number(edit[1]==='two'||!edit[1]?2:edit[1]);
-      if(quantity<1||quantity>50)return reply('Choose 1–50 portions.','1–50 portions chuno.');
-      call('cart_update',{dish_id:item.dish_id,quantity},()=>setCartItem(user,item.dish_id,quantity));
-    }else{
-      const next=dishes.filter(d=>d.restaurant_id===item.restaurant_id&&d.spice_level<item.spice_level&&d.veg_type===item.veg_type&&
-        isDishAllowed(d,user)&&d.price<=item.price&&!cart.items.some(i=>i.dish_id===d.id)).sort((a,b)=>b.rating-a.rating)[0];
-      if(!next)return reply('No milder option at this price. Cart unchanged.','Is price mein kam teekha option nahi mila.');
-      call('add_to_cart',{dish_id:next.id,quantity:item.quantity},()=>addToCart(user,next.id,item.quantity));
-      call('cart_update',{dish_id:item.dish_id,quantity:0},()=>setCartItem(user,item.dish_id,0));
+    const paneer=swap&&/\b(?:paneer|panner)\b/.test(intent);
+    const items=paneer?cart.items.filter(i=>/paneer/i.test(i.dish_name)):cart.items;
+    if(!items.length){
+      if(prior?.options?.length){
+        pending.set(user.id,prior);
+        return reply('Which option should I add first?','Pehle kaunsa option add karun?',{...currentList,clarifying:true});
+      }
+      return reply('Which dish should I start with?','Kaunsi dish chahiye?',{clarifying:true});
     }
-    return preview('');
+    if(swap&&!/(?:less spicy|milder|mild|kam spicy|lower spice)/.test(intent)){
+      return reply('What would you like instead?','Iski jagah kya chahiye?',{clarifying:true});
+    }
+    const item=items.find(i=>i.dish_id===prior?.lastDishId)??items.at(-1);
+    const constraints=cartRules.get(user)?.get(item.dish_id);
+    const budget=constraints?.budget??user.profile.budget;
+    const otherTotal=cart.total-item.price*item.quantity;
+    if(edit){
+      const quantity=({one:1,two:2,three:3,four:4,do:2,'दो':2})[edit[1]]??Number(edit[1]);
+      if(quantity<1||quantity>50)return reply('Choose 1–50 portions.','1–50 portions chuno.');
+      const total=otherTotal+quantity*item.price;
+      if(total>budget && quantity>item.quantity){
+        return reply('That would cost ₹'+total+' against your ₹'+budget+' budget. Would you like a cheaper dish?',
+          'Total ₹'+total+' hoga, budget ₹'+budget+' hai. Sasti dish dekhein?',{clarifying:true});
+      }
+      call('add_to_cart',{action:'set',dish_id:item.dish_id,quantity});
+      return preview('',false,item.dish_id);
+    }
+    const q={...constraints,words:[],spice:null,dessert:false,favorites:null,excluded:constraints?.excluded??[],
+      budget,maxEta:constraints?.maxEta??Infinity,quantity:item.quantity};
+    const filters={city:user.profile.city,max_price:Math.max(0,(budget-otherTotal)/item.quantity),limit:120};
+    const open=call('search_restaurants',filters);
+    const ids=new Set(open.map(r=>r.id));
+    const alternatives=dishes.filter(d=>
+      ids.has(d.restaurant_id)&&d.price<=filters.max_price&&d.spice_level<item.spice_level&&
+      d.veg_type===item.veg_type&&matches(d,user,q)&&
+      (!paneer||!/paneer/i.test(d.name))&&d.name.split(' (')[0]!==item.dish_name.split(' (')[0]&&
+      !cart.items.some(i=>i.dish_id===d.id)
+    ).sort((a,b)=>Number(b.restaurant_id===item.restaurant_id)-Number(a.restaurant_id===item.restaurant_id)
+      ||b.rating-a.rating||a.price-b.price);
+    const next=alternatives[0];
+    if(!next)return reply('No milder match within your preferences. Your cart is unchanged. Try another cuisine?',
+      'Kam teekhi dish nahi mili. Cart wahi hai. Doosri cuisine dekhein?',{clarifying:true});
+    const menu=call('get_menu',{restaurant_id:next.restaurant_id});
+    if(!menu.dishes.some(d=>d.id===next.id))return reply('That dish is unavailable.','Yeh dish available nahi hai.');
+    call('add_to_cart',{dish_id:next.id,quantity:item.quantity});
+    call('add_to_cart',{action:'remove',dish_id:item.dish_id});
+    rememberRules(user,next.id,q);
+    const spice=item.spice_level+' → '+next.spice_level+'/5';
+    return preview(say('Swapped '+item.dish_name+' for '+next.name+' from '+menu.restaurant.name+' (spice '+spice+'). ',
+      item.dish_name+' ki jagah '+next.name+' add kiya (spice '+spice+'). '),false,next.id);
   }
   const usual=/\b(usual|same as last time|order again|reorder|wahi wala)\b/.test(intent);
-  const q=parseRequest(user,intent,prior?.query);
+  const q=action?prior.query:parseRequest(user,intent,prior?.query);
+  if(!action&&!usual)enrichSearch(q,hints,prior?.query);
   if(usual){
     const history=listOrders(user).filter(o=>o.status!=='CANCELLED');
     const counts=new Map();
@@ -196,24 +309,39 @@ export function chatTurn(user, text, selectionId) {
   const filters={city:user.profile.city,limit:120,max_price:(q.budget-cart.total)/q.quantity};
   if(q.cuisine)filters.cuisine=q.cuisine;
   if(Number.isFinite(q.maxEta)) filters.max_eta_minutes=q.maxEta;
-  const candidates=call('search_restaurants',filters,()=>searchRestaurants(user,filters));
+  const candidates=call('search_restaurants',filters);
   const ids=new Set(candidates.map(r=>r.id));
   const pool=dishes.filter(d=>ids.has(d.restaurant_id)&&d.price<=filters.max_price&&matches(d,user,q))
     .sort((a,b)=>(q.favorites?.get(b.id)||0)-(q.favorites?.get(a.id)||0)||b.rating-a.rating||a.price-b.price);
-  const options=[], menus=new Map(), names=new Set();
-  const listId=randomUUID();
-  for(const d of pool){
-    const key=d.name.split(' (')[0];
-    if(names.has(key))continue;
-    const r=restaurantById.get(d.restaurant_id);
-    if(!menus.has(r.id))menus.set(r.id,call('get_menu',{restaurant_id:r.id},()=>getMenu(user,r.id)));
-    if(!menus.get(r.id).dishes.some(x=>x.id===d.id))continue;
+  // A combo and a regular serving share a slot. Keep the highest-rated eligible variant.
+  const names=new Set();
+  const distinct=pool.filter(d=>{
+    const key=d.name.split(' (')[0].toLowerCase();
+    if(names.has(key))return false;
     names.add(key);
-    options.push({number:options.length+1,id:d.id,name:d.name,restaurant:r.name,quantity:q.quantity,
-      price:d.price*q.quantity,eta:deliveryEta(d,r,user),spice_level:d.spice_level,veg_type:d.veg_type});
-    if(options.length===3)break;
+    return true;
+  });
+  const fourPlus=action==='four'||((action==='more'||action==='back')&&prior.browse.fourPlus);
+  const ranked=fourPlus?distinct.filter(d=>d.rating>=4):distinct;
+  if(fourPlus&&!ranked.length){
+    pending.set(user.id,prior);
+    return reply('No dishes rated 4 or higher match your filters.','4 ya zyada rating wali dish nahi mili.',currentList);
   }
-  pending.set(user.id,{query:q,options,listId,hindi});
+  const requested=action==='more'?prior.browse.page+1:action==='back'?prior.browse.page-1:0;
+  const page=Math.max(0,Math.min(requested,Math.ceil(ranked.length/pageSize)-1));
+  const start=page*pageSize;
+  const browse={page,fourPlus,cartTotal:cart.total,hasMore:start+pageSize<ranked.length,
+    canFilter:distinct.some(d=>d.rating>=4)&&distinct.some(d=>d.rating<4)};
+  const options=[], menus=new Map();
+  const listId=randomUUID();
+  for(const d of ranked.slice(start,start+pageSize)){
+    const r=restaurantById.get(d.restaurant_id);
+    if(!menus.has(r.id))menus.set(r.id,call('get_menu',{restaurant_id:r.id}));
+    if(!menus.get(r.id).dishes.some(x=>x.id===d.id))continue;
+    options.push({rating:d.rating,number:options.length+1,id:d.id,name:d.name,restaurant:r.name,quantity:q.quantity,
+      price:d.price*q.quantity,eta:deliveryEta(d,r,user),spice_level:d.spice_level,veg_type:d.veg_type});
+  }
+  pending.set(user.id,{query:q,options,listId,hindi,browse});
   if(!options.length){
     if(q.quantity>1 && pool.length===0){
       const bulk=dishes.filter(d=>matches(d,user,q)).map(d=>cart.total+d.price*q.quantity);
@@ -226,6 +354,8 @@ export function chatTurn(user, text, selectionId) {
       :reply('No match in '+user.profile.city+' with these preferences. Try another dish or delivery time?',
         user.profile.city+' mein match nahi mila. Doosri dish ya delivery time try karein?',{clarifying:true});
   }
+  if(action)return reply((fourPlus?'Rated 4★ and up within ₹':'Choices within ₹')+q.budget+'. Pick a dish or type its number.',
+    '₹'+q.budget+' ke andar. Dish chuno ya number bhejo.',{options,listId,browse});
   return reply((usual?'From your previous orders. ':'')+'Within ₹'+q.budget+' including your cart. Pick a dish or type its number.',
-    'Cart mila kar ₹'+q.budget+' ke andar. Dish chuno ya number bhejo.',{options,listId});
+    'Cart mila kar ₹'+q.budget+' ke andar. Dish chuno ya number bhejo.',{options,listId,browse});
 }

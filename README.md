@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-Twiggy Genie is a small commerce API, authenticated MCP server and web ordering agent backed by the supplied 120 restaurant / 3,000 dish catalog. It runs on Node 20+ without a database or paid API key. The agent is deterministic and local; its visible tool calls are the same guarded commerce functions exposed through MCP.
+Twiggy Genie is a small commerce API, authenticated MCP server and web ordering agent backed by the supplied 120 restaurant / 3,000 dish catalog. It runs on Node 20+ without a database or paid API key. The agent supports optional Gemini search interpretation with a local fallback; its visible tool calls are the same guarded commerce functions exposed through MCP.
 
 ## Live demo
 
@@ -102,10 +102,16 @@ npm run eval
 
 The script creates isolated users and calls /api/eval/token and /api/chat/stream on a temporary local HTTP server. It records per-intent outcomes and writes `eval-results.json`. Tool calls and latency are measured locally. Estimated LLM cost is $0 because no LLM provider is called. This is a deterministic baseline, not a claim of general language understanding; inspect failed intents in the report before relying on it for other phrasings.
 
+## Optional Gemini interpretation
+
+With Node 22+, copy `.env.example` to `.env` if missing, set `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey), and restart `npm run dev`. For Render set the key under Environment. Keep keys out of source control. The default model is `gemini-3.1-flash-lite`.
+
+When configured, free-text search messages (including anything typed in them) go to Google for structured extraction. The request omits account data, saved profile, tokens and menu content. Genie Activity shows Gemini or Local fallback for attempted interpretations. Without a key the local parser runs directly. Local controls enforce selection, confirmation and final eligibility. The evaluation script disables Gemini so its results and $0 cost cover only local mode. Provider usage depends on your plan.
+
 ## Environment
 
 See [.env.example](./.env.example). No secrets are required. The test token endpoint and local demo are intended for evaluation; deploy behind HTTPS and use account auth for real users. The in-memory state is suitable for a single-process demo. A production deployment should use a persistent database, rate limits, secret/session rotation and a durable order worker.
 
 ## AI usage log
 
-OpenAI Codex was used to help implement and review the service, MCP protocol handlers, UI and documentation. The agent uses deterministic code and makes no model/API calls. Dataset content is copied from the supplied challenge pack.
+OpenAI Codex was used to help implement and review the service, MCP protocol handlers, UI and documentation. Gemini is optional and used for search interpretation only. Dataset content is copied from the supplied challenge pack.

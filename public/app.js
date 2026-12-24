@@ -2,7 +2,26 @@ const $=s=>document.querySelector(s);let token=localStorage.getItem('twiggy_toke
 function auth(){return {authorization:`Bearer ${token}`,'content-type':'application/json'}}
 async function createDemo(){const r=await fetch('/api/eval/token',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(profile)});const x=await r.json();token=x.token;localStorage.setItem('twiggy_token',token);}
 function toast(s){const e=$('#toast');e.textContent=s;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),2400)}
-function addMessage(text,who='genie'){const d=document.createElement('div');d.className=`bubble ${who}`;d.textContent=text;if(who==='genie'&&pending){const h=document.createElement('div');h.className='confirmhint';h.textContent='Say “yes” to place this order.';d.append(h)}$('#messages').append(d);d.scrollIntoView({behavior:'smooth',block:'nearest'});return d}
+const chatScroll=$('#chatScroll');
+const splitView=window.matchMedia('(min-width: 701px)');
+let followReplies=true;
+chatScroll.addEventListener('scroll',()=>{
+  followReplies=chatScroll.scrollHeight-chatScroll.scrollTop-chatScroll.clientHeight<48;
+},{passive:true});
+function revealReply(element){
+  if(!splitView.matches){
+    element.scrollIntoView({block:'nearest'});
+    return;
+  }
+  if(followReplies)chatScroll.scrollTop=chatScroll.scrollHeight;
+}
+// Keep streaming text in view unless the user scrolled up to read earlier messages.
+const replyResize=new ResizeObserver(()=>{
+  if(splitView.matches && followReplies && $('#messages').childElementCount)chatScroll.scrollTop=chatScroll.scrollHeight;
+});
+replyResize.observe($('#messages'));
+replyResize.observe($('#cuisinePicker'));
+function addMessage(text,who='genie'){const d=document.createElement('div');d.className=`bubble ${who}`;d.textContent=text;if(who==='genie'&&pending){const h=document.createElement('div');h.className='confirmhint';h.textContent='Say “yes” to place this order.';d.append(h)}$('#messages').append(d);revealReply(d);return d}
 function trace(call){const e=document.createElement('div');e.className='trace-entry';const n=document.createElement('strong');n.textContent='↳ '+call.tool;const p=document.createElement('pre');if(call.error)p.textContent=call.error;else if(call.tool==='search_restaurants')p.textContent=`${Array.isArray(call.output)?call.output.length:0} restaurants checked`;else if(call.tool==='get_menu')p.textContent=`${call.output?.dishes?.length||0} safe dishes returned`;else if(call.tool==='add_to_cart')p.textContent=`Cart total ₹${call.output?.total??'—'}`;else if(call.tool==='preview_order')p.textContent=`Preview ready · ₹${call.output?.total??'—'}`;else if(call.tool==='place_order')p.textContent=`Order ${call.output?.id||''} placed`;else p.textContent=JSON.stringify(call.input);e.append(n,p);$('#trace').prepend(e);$('#trace .trace-empty')?.remove()}
 function updateProfileChip(){const label={veg:'Veg',jain:'Jain',eggetarian:'Eggetarian',nonveg:'Non-veg'}[profile.diet]||'Veg';$('#profileCity').textContent=profile.city||'Bengaluru';$('#profileDiet').textContent=label}
 async function updateQuantity(dishId,quantity){const r=await fetch(`/api/cart/items/${dishId}`,{method:'PATCH',headers:auth(),body:JSON.stringify({quantity})});const data=await r.json();if(!r.ok){toast(data.error||'Could not update cart');return}await loadCart(data)}
@@ -62,22 +81,55 @@ function showChoices(bubble,data){
     title.textContent=o.number+'. '+(o.quantity>1?o.quantity+' × ':'')+o.name+' · ₹'+o.price;
     const meta=document.createElement('span');
     meta.textContent=o.restaurant+' · '+o.veg_type+' · ~'+o.eta+' min · Spice '+o.spice_level+'/5';
-    button.append(title,meta);
+    const rating=document.createElement('span');
+    rating.className='dish-rating';
+    rating.textContent='★ '+o.rating.toFixed(1);
+    rating.setAttribute('aria-label','Dish rating '+o.rating+' out of 5');
+    button.append(title,rating,meta);
     button.addEventListener('click',()=>sendText(String(o.number),data.listId));
     choices.append(button);
   }
+  if(data.browse){
+    const {page,hasMore,fourPlus,canFilter}=data.browse;
+    const controls=document.createElement('div');
+    controls.className='browse-actions';
+    function action(label,message){
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=label;
+      button.addEventListener('click',()=>sendText(message,data.listId));
+      controls.append(button);
+    }
+    if(page>0)action('← Previous','Previous options');
+    if(fourPlus)action('All ratings','Show all ratings');
+    else if(canFilter)action('4★ & up','Show 4+ rated');
+    if(hasMore)action('Show more →','Show more');
+    if(controls.childElementCount)choices.append(controls);
+    if(!hasMore){
+      const end=document.createElement('small');
+      end.textContent=fourPlus?'End of matches rated 4★ and up.':'No more dishes match these preferences.';
+      choices.append(end);
+    }
+  }
   bubble.append(choices);
-  choices.scrollIntoView({block:'nearest'});
+  revealReply(choices);
 }
 function disableChoices(){
-  document.querySelectorAll('.dish-option').forEach(b=>b.disabled=true);
+  document.querySelectorAll('.dish-options button').forEach(b=>b.disabled=true);
 }
 async function sendText(text,listId){
   if(needsSetup||!text.trim()||$('#send').disabled)return;
+  followReplies=true;
   disableChoices();
   $('#cuisineList').inert=true;
   $('#checkout').disabled=true;
-$('#prompt').value='';addMessage(text,'user');$('#send').disabled=true;let bubble=addMessage('','genie'),full='',doneData=null;try{const response=await fetch('/api/chat/stream',{method:'POST',headers:auth(),body:JSON.stringify({text,listId})});if(!response.ok){const e=await response.json();throw new Error(e.error||'Could not reach Genie.')}const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const frames=buffer.split('\n\n');buffer=frames.pop();for(const frame of frames){const event=frame.match(/^event: (.+)$/m)?.[1];const raw=frame.match(/^data: (.+)$/m)?.[1];if(!raw)continue;const data=JSON.parse(raw);if(event==='token'){full+=data.text;bubble.textContent=full}else if(event==='tool')trace(data);else if(event==='done'){doneData=data;if(data.profile){profile=data.profile;localStorage.setItem('twiggy_profile',JSON.stringify(profile));updateProfileChip()}pending=!!data.confirmation_id;bubble.textContent=full;if(pending){const h=document.createElement('div');h.className='confirmhint';h.textContent='Say “yes” to place this order.';bubble.append(h)}if(data.order){toast(`Order ${data.order.id} placed`);followOrder(data.order,bubble);loadOrders()}if(data.options?.length)showChoices(bubble,data);
+$('#prompt').value='';addMessage(text,'user');$('#send').disabled=true;let bubble=addMessage('','genie'),full='',doneData=null;try{const response=await fetch('/api/chat/stream',{method:'POST',headers:auth(),body:JSON.stringify({text,listId})});if(!response.ok){const e=await response.json();throw new Error(e.error||'Could not reach Genie.')}const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const frames=buffer.split('\n\n');buffer=frames.pop();for(const frame of frames){const event=frame.match(/^event: (.+)$/m)?.[1];const raw=frame.match(/^data: (.+)$/m)?.[1];if(!raw)continue;const data=JSON.parse(raw);if(event==='parser'){
+  const entry=document.createElement('div');
+  entry.className='trace-entry';
+  entry.textContent='Request interpreted by '+data.name;
+  $('#trace').prepend(entry);
+  $('#trace .trace-empty')?.remove();
+}else if(event==='token'){full+=data.text;bubble.textContent=full}else if(event==='tool')trace(data);else if(event==='done'){doneData=data;if(data.profile){profile=data.profile;localStorage.setItem('twiggy_profile',JSON.stringify(profile));updateProfileChip()}pending=!!data.confirmation_id;bubble.textContent=full;if(pending){const h=document.createElement('div');h.className='confirmhint';h.textContent='Say “yes” to place this order.';bubble.append(h)}if(data.order){toast(`Order ${data.order.id} placed`);followOrder(data.order,bubble);loadOrders()}if(data.options?.length)showChoices(bubble,data);
   await loadCart(data.cart);
   if(data.needsBudgetConfirm)$('#checkout span').textContent='Continue to preview'}else if(event==='error')throw new Error(data.message)}}}catch(e){bubble.textContent=e.message;toast(e.message);await loadCart()}finally{$('#cuisineList').inert=false;$('#send').disabled=false;$('#prompt').focus()}}
 $('#chatForm').addEventListener('submit',e=>{e.preventDefault();sendText($('#prompt').value)});$('#prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('#chatForm').requestSubmit()}});$('#checkout').addEventListener('click',()=>sendText('yes'));$('#refreshOrders').addEventListener('click',loadOrders);$('#clearTrace').addEventListener('click',()=>$('#trace').innerHTML='<div class="trace-empty">Tool calls will appear here</div>');$('#clearCart').addEventListener('click',async()=>{const r=await fetch('/api/cart',{headers:auth()});const c=await r.json();for(const i of c.items)await fetch(`/api/cart/items/${i.dish_id}`,{method:'PATCH',headers:auth(),body:JSON.stringify({quantity:0})});pending=false;loadCart({items:[],total:0});});

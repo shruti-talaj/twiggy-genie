@@ -4,6 +4,8 @@ import intents from '../intents.json' with { type: 'json' };
 import {isDishAllowed,dishes} from '../src/commerce.mjs';
 import {server} from '../src/server.mjs';
 import {once} from 'node:events';
+// Keep the published baseline independent of credentials and provider costs.
+delete process.env.GEMINI_API_KEY;
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const url='http://127.0.0.1:'+server.address().port;
