@@ -44,7 +44,23 @@ async function failureCategory(response){
   if(/schema|generationconfig|invalid json payload/.test(detail))return 'request format or schema';
   if(/model.*not (found|supported)|unsupported model/.test(detail))return 'model unavailable';
   if(response.status===429)return 'rate limit or quota';
+  if([502,503,504].includes(response.status))return 'temporary provider failure';
   return 'unclassified provider error';
+}
+
+// Retry only the read-only language request. Both attempts share one deadline.
+async function requestGemini(url,options){
+  const deadline=AbortSignal.timeout(12000);
+  const first=AbortSignal.any([deadline,AbortSignal.timeout(7500)]);
+  try{
+    const response=await fetch(url,{...options,signal:first});
+    if(![502,503,504].includes(response.status))return response;
+    await response.body?.cancel();
+  }catch(error){
+    if(error.name!=='TimeoutError')throw error;
+  }
+  await new Promise(resolve=>setTimeout(resolve,400+Math.random()*300));
+  return fetch(url,{...options,signal:deadline});
 }
 
 let active=0;
@@ -55,8 +71,8 @@ export async function interpretFood(text){
   if(!/^gemini-[a-z0-9.-]+$/.test(model))return null;
   active++;
   try{
-    const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
-      method:'POST',signal:AbortSignal.timeout(6500),
+    const response=await requestGemini('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
+      method:'POST',
       headers:{'content-type':'application/json','x-goog-api-key':key},
       body:JSON.stringify({
         systemInstruction:{parts:[{text:instructions}]},
