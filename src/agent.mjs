@@ -36,6 +36,7 @@ function normalizeIntentText(text) {
 }
 
 function wantsHindi(text) {
+  if(/\babhi kya khau[n]?\b/i.test(text))return true;
   return /[\u0900-\u097F]/.test(text) || /\b(?:mujhe|mujhko|main|mai|chahiye|chahie|kuch|koi|teekha|tikha|bina|nahi|nahin|haan|ji|shakahari|maansahari|mangwa|khaana|non[\s-]?veg)\b/i.test(text);
 }
 
@@ -55,6 +56,18 @@ function getDietPreference(text) {
 const catalogWords = new Set([...dishes.map(d=>d.name), ...restaurants.map(r=>r.cuisine)]
   .join(' ').toLowerCase().match(/[a-z]+/g));
 const restaurantById = new Map(restaurants.map(r=>[r.id,r]));
+const mealPicks={
+  breakfast:['Idli Sambar','Medu Vada','Rava Upma','Masala Dosa','Aloo Paratha','Mysore Masala Dosa'],
+  lunch:['Veg Thali','Chole Bhature','Lemon Rice','Veg Dum Biryani','Paneer Tikka Salad','Dal Makhani'],
+  snacks:['Bhel Puri','Pani Puri','Vada Pav','Dabeli','Sprouts Chaat','Pav Bhaji'],
+  dinner:['Kadai Paneer','Paneer Butter Masala','Dal Makhani','Butter Chicken','Paneer Biryani','Veg Thali','Millet Khichdi'],
+  'late-night bites':['Idli Sambar','Millet Khichdi','Lemon Rice','Rava Upma','Veg Hakka Noodles']
+};
+export function mealTime(now=new Date()){
+  const hour=new Date(now.getTime()+330*60_000).getUTCHours(); // India Standard Time
+  return hour<5||hour>=23?'late-night bites':hour<11?'breakfast':hour<16?'lunch':hour<19?'snacks':'dinner';
+}
+const timelyRequest=/^(?:suggest something for now|what should i eat now|abhi kya khau|abhi kya khaun|अभी क्या खाऊँ)[?.!।]*$/;
 
 function parseRequest(user, intent, previous, rawText) {
   // A venue such as Dosa Cafe 21 can sell Pav Bhaji. Its name isn't a dish filter.
@@ -131,7 +144,7 @@ function browseAction(text){
 // Keep all state-changing commands on the synchronous, original-text path.
 export async function chatWithLanguage(user,text,selectionId){
   const t=normalizeIntentText(text);
-  const local=selectionId||browseAction(text)||yes.test(t)||no.test(t)
+  const local=selectionId||browseAction(text)||yes.test(t)||no.test(t)||timelyRequest.test(t)
     ||getDietPreference(t)||/^(?:option|number|#)?\s*\d+$/.test(t)
     ||/^(?:yes\b|confirm\b|preview cart|make it|set to|change to|swap|replace|badal|please swap|please replace|less spicy|kam spicy|do kar do|दो कर दो)/.test(t)
     ||/\b(?:usual|reorder|order again|wahi wala)\b/.test(t)
@@ -271,7 +284,7 @@ export async function chatTurn(user, text, selectionId, hints=null) {
     }
     const item=items.find(i=>i.dish_id===prior?.lastDishId)??items.at(-1);
     const constraints=cartRules.get(user)?.get(item.dish_id);
-    const budget=constraints?.budget??user.profile.budget;
+    const budget=Math.min(constraints?.budget??Infinity,user.profile.budget);
     const otherTotal=cart.total-item.price*item.quantity;
     if(edit){
       const quantity=({one:1,two:2,three:3,four:4,do:2,'दो':2})[edit[1]]??Number(edit[1]);
@@ -301,16 +314,26 @@ export async function chatTurn(user, text, selectionId, hints=null) {
       'Kam teekhi dish nahi mili. Cart wahi hai. Doosri cuisine dekhein?',{clarifying:true});
     const menu=call('get_menu',{restaurant_id:next.restaurant_id});
     if(!menu.dishes.some(d=>d.id===next.id))return reply('That dish is unavailable.','Yeh dish available nahi hai.');
-    call('add_to_cart',{dish_id:next.id,quantity:item.quantity});
+    // Both cart tools are synchronous. Restore the original item if replacement fails.
     call('add_to_cart',{action:'remove',dish_id:item.dish_id});
+    try{call('add_to_cart',{dish_id:next.id,quantity:item.quantity});}
+    catch(error){
+      call('add_to_cart',{dish_id:item.dish_id,quantity:item.quantity});
+      throw error;
+    }
     rememberRules(user,next.id,q);
     const spice=item.spice_level+' → '+next.spice_level+'/5';
     return preview(say('Swapped '+item.dish_name+' for '+next.name+' from '+menu.restaurant.name+' (spice '+spice+'). ',
       item.dish_name+' ki jagah '+next.name+' add kiya (spice '+spice+'). '),false,next.id);
   }
   const usual=/\b(usual|same as last time|order again|reorder|wahi wala)\b/.test(intent);
+  const timed=timelyRequest.test(intent);
   const q=action?prior.query:parseRequest(user,intent,prior?.query,text);
-  if(!action&&!usual)enrichSearch(q,hints,prior?.query);
+  if(timed){
+    q.meal=mealTime();
+    q.preferred=mealPicks[q.meal];
+    q.specific=true;
+  }else if(!action&&!usual)enrichSearch(q,hints,prior?.query);
   if(usual){
     if(!q.venue&&/\b(?:from|at)\b/.test(intent))
       return reply('Which restaurant from your order history do you mean?', 'Order history mein se kaunsa restaurant chahiye?',{clarifying:true});
@@ -324,6 +347,7 @@ export async function chatTurn(user, text, selectionId, hints=null) {
   if(q.diet==='nonveg'&&user.profile.diet!=='nonveg')
     return reply('Your saved diet excludes meat. Would you like a vegetarian option?', 'Aapki saved diet mein non-veg allowed nahi hai. Veg options dikhaun?',{clarifying:true});
   if(!q.specific&&/order from/.test(intent))return reply('I could not identify that restaurant. Which restaurant or cuisine should I search for?', 'Restaurant nahi mila. Kaunsa cuisine chahiye?',{clarifying:true});
+  q.budget=Math.min(q.budget,user.profile.budget);
   if(!q.specific)return reply('Which dish, cuisine or budget would you like?','Kya khana hai ya kitna budget hai?',{clarifying:true});
   if(q.quantity<1||q.quantity>50)return reply('Choose 1–50 portions.','1–50 portions chuno.');
   if(cart.total>=q.budget)return reply('Your cart already reaches this budget. Change the budget or edit the cart?', 'Cart budget tak pahunch gaya hai. Budget ya cart badlein?',{clarifying:true});
@@ -336,7 +360,7 @@ export async function chatTurn(user, text, selectionId, hints=null) {
   let pool=eligible(q);
   // Only relax the name. Keep the same eligibility checks for selection and paging.
   if(!pool.length&&q.words.length&&!usual&&!action){
-    const alternatives={...q,words:[],alternative:true};
+    const alternatives={...q,words:[],alternative:true,requestedWords:q.words};
     const other=eligible(alternatives);
     if(other.length){
       Object.assign(q,alternatives);
@@ -344,7 +368,10 @@ export async function chatTurn(user, text, selectionId, hints=null) {
     }
   }
   const preferred=new Set(q.preferred);
-  pool.sort((a,b)=>(q.favorites?.get(b.id)||0)-(q.favorites?.get(a.id)||0)
+  // For unavailable dishes, prefer alternatives sharing the requested ingredients.
+  const overlap=d=>q.requestedWords?.filter(w=>d.name.toLowerCase().split(/[^a-z]+/).includes(w)).length??0;
+  pool.sort((a,b)=>overlap(b)-overlap(a)
+    ||(q.favorites?.get(b.id)||0)-(q.favorites?.get(a.id)||0)
     ||Number(preferred.has(baseName(b)))-Number(preferred.has(baseName(a)))
     ||b.rating-a.rating||a.price-b.price);
   // A combo and a regular serving share a slot. Keep the highest-rated eligible variant.
@@ -378,6 +405,10 @@ export async function chatTurn(user, text, selectionId, hints=null) {
   pending.set(user.id,{query:q,options,listId,hindi,browse});
   if(!options.length){
     if(q.quantity>1 && pool.length===0){
+      const available=q.budget-cart.total;
+      if(!dishes.some(d=>matches(d,user,q)))return reply(
+        'No exact match in '+user.profile.city+' for '+q.quantity+' portions. You have ₹'+available+' left (₹'+Math.floor(available/q.quantity)+' per portion). Try another dish?',
+        user.profile.city+' mein '+q.quantity+' portions ka match nahi mila. ₹'+Math.floor(available/q.quantity)+' per plate mein doosri dish dekhein?',{clarifying:true});
       const bulk=dishes.filter(d=>matches(d,user,q)).map(d=>cart.total+d.price*q.quantity);
       const minimum=Math.min(...bulk);
       if(Number.isFinite(minimum)&&minimum>2000)return reply('For '+q.quantity+' portions the lowest total is ₹'+minimum+', above ₹2,000 and your budget. What budget should I use?',q.quantity+' plates ka minimum ₹'+minimum+' hai. Naya budget kya rakhein?',{clarifying:true});
@@ -392,6 +423,8 @@ export async function chatTurn(user, text, selectionId, hints=null) {
     'Exact dish nahi mili. ₹'+q.budget+' ke andar ye doosre options hain. Pasand aaye toh chuno.',{options,listId,browse});
   if(action)return reply((fourPlus?'Rated 4★ and up within ₹':'Choices within ₹')+q.budget+'. Pick a dish or type its number.',
     '₹'+q.budget+' ke andar. Dish chuno ya number bhejo.',{options,listId,browse});
+  if(q.meal)return reply('My picks for '+q.meal+' within ₹'+q.budget+'. Which one sounds good?',
+    'Abhi '+q.meal+' ke liye ₹'+q.budget+' mein ye options hain. Kaunsa chahiye?',{options,listId,browse});
   const favorite=usual&&options[0];
   const prompt=favorite?'Your usual? '+favorite.name+' from '+favorite.restaurant+'. ':'';
   return reply(prompt+'Within ₹'+q.budget+' including your cart. Pick a dish or type its number.',

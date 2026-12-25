@@ -70,6 +70,7 @@ async function refreshCuisines(cartTotal){
 async function loadCart(cart){if(!cart){try{const r=await fetch('/api/cart',{headers:auth()});if(r.ok)cart=await r.json()}catch{}}if(!cart)return;refreshCuisines(cart.total);const body=$('#cartBody');body.innerHTML='';$('#itemCount').textContent=cart.items.reduce((n,i)=>n+i.quantity,0);$('#subtotal').textContent=`₹${cart.total}`;$('#checkout').disabled=!cart.items.length;$('#checkout span').textContent=!signedIn?'Sign in to order':pending?'Place order':'Review order';
   $('.secure').textContent=signedIn?'You’ll confirm before placing your order.':'You can bring your cart after signing in.';
   guestCartTotal=signedIn?0:cart.total;
+  document.dispatchEvent(new CustomEvent('cartloaded',{detail:cart}));
   $('#returnAction').hidden=!!cart.items.length||!signedIn||needsSetup||!$('#returnAction').textContent;
   for(const i of cart.items){const row=document.createElement('div');row.className='cart-item';const icon=document.createElement('div');icon.className='dishmark';icon.textContent=i.veg_type==='veg'?'🥬':i.veg_type==='egg'?'🥚':'🍗';const content=document.createElement('div');content.className='item-content';const info=document.createElement('div');info.className='dishinfo';const b=document.createElement('b');b.textContent=i.dish_name;const meta=document.createElement('div');meta.className='dishmeta';meta.textContent=`${i.restaurant_name} · ~${i.delivery_eta_minutes} min`;info.append(b,meta);const bottom=document.createElement('div');bottom.className='item-bottom';const controls=document.createElement('div');controls.className='qty-control';const minus=document.createElement('button');minus.type='button';minus.textContent='−';minus.setAttribute('aria-label',`Remove one ${i.dish_name}`);if(i.quantity===1)minus.title='Remove item';minus.addEventListener('click',()=>updateQuantity(i.dish_id,i.quantity-1));const qty=document.createElement('span');qty.textContent=i.quantity;const plus=document.createElement('button');plus.type='button';plus.textContent='+';plus.setAttribute('aria-label',`Add one ${i.dish_name}`);plus.addEventListener('click',()=>updateQuantity(i.dish_id,i.quantity+1));controls.append(minus,qty,plus);const price=document.createElement('div');price.className='dishprice';price.textContent=`₹${i.price*i.quantity}`;bottom.append(controls,price);content.append(info,bottom);row.append(icon,content);body.append(row)}if(!cart.items.length){body.innerHTML='<div class="empty"><div class="emptyicon">♧</div><b>Your cart is taking a break</b><span>Ask Genie to find your next favourite.</span></div>'}}
 async function loadOrders(){const host=$('#orderHistory');if(!host)return;try{const response=await fetch('/api/orders',{headers:auth()});if(!response.ok)throw new Error('Could not load order history');const orders=await response.json();host.innerHTML='';if(!orders.length){host.innerHTML='<div class="history-empty">Your placed orders will show up here.</div>';return}for(const order of orders){const card=document.createElement('article');card.className='history-order';const heading=document.createElement('div');heading.className='history-heading';const id=document.createElement('strong');id.textContent=order.id;const status=document.createElement('span');status.className='history-status';status.dataset.status=order.status;status.textContent=orderStatusNames[order.status]||order.status;heading.append(id,status);const items=document.createElement('div');items.className='history-items';items.textContent=order.items.map(item=>`${item.dish_name} × ${item.quantity}`).join(', ');const footer=document.createElement('div');footer.className='history-footer';const date=document.createElement('span');date.textContent=new Date(order.created_at).toLocaleString();const total=document.createElement('strong');total.textContent=`₹${order.total}`;footer.append(date,total);card.append(heading,items,footer);host.append(card)}}catch{host.innerHTML='<div class="history-empty">Order history is temporarily unavailable.</div>'}}const orderStatusNames={PLACED:'Order placed',ACCEPTED:'Restaurant accepted',PREPARING:'Being prepared',OUT_FOR_DELIVERY:'On the way',DELIVERED:'Delivered',CANCELLED:'Cancelled'};
@@ -134,6 +135,7 @@ $('#prompt').value='';addMessage(text,'user');$('#send').disabled=true;let bubbl
   $('#trace').prepend(entry);
   $('#trace .trace-empty')?.remove();
 }else if(event==='token'){full+=data.text;bubble.textContent=full}else if(event==='tool')trace(data);else if(event==='done'){doneData=data;if(data.profile){profile=data.profile;localStorage.setItem('twiggy_profile',JSON.stringify(profile));updateProfileChip()}pending=!!data.confirmation_id;bubble.textContent=full;if(pending){const h=document.createElement('div');h.className='confirmhint';h.textContent='Say “yes” to place this order.';bubble.append(h)}if(data.order){toast(`Order ${data.order.id} placed`);followOrder(data.order,bubble);loadOrders()}if(data.options?.length)showChoices(bubble,data);
+  document.dispatchEvent(new CustomEvent('geniereply',{detail:{text:full,data}}));
   await loadCart(data.cart);
   if(data.needsBudgetConfirm){pending=true;$('#checkout span').textContent='Continue to preview'}
   if(!signedIn&&data.cart.total&&/^(?:yes|haan|preview cart)\b/i.test(text))$('#accountBtn').click();}else if(event==='error')throw new Error(data.message)}}}catch(e){bubble.textContent=e.message;toast(e.message);await loadCart()}finally{$('#cuisineList').inert=false;$('#send').disabled=false;$('#prompt').focus()}}
@@ -313,7 +315,9 @@ async function initialize(){
       toast('Session expired. Using a new guest profile.');
     }
     if(!r.ok)throw Error('Could not load profile');
-    const {user,usual}=await r.json();
+    const {user,usual,meal}=await r.json();
+    $('#timePick').textContent='✦ Picks for '+meal;
+    $('#timePick').hidden=false;
     profile=user.profile;
     signedIn=user.signedIn;
     showReturningChoice(user,usual);
@@ -327,7 +331,8 @@ async function initialize(){
     }
     setSetupMode(user.needsSetup===true);
     await Promise.all([loadCart(),loadOrders()]);
+    document.dispatchEvent(new Event('genieready'));
   }catch(e){toast(e.message)}
   finally{$('#send').disabled=$('#accountBtn').disabled=false}
 }
-initialize();
+document.addEventListener('DOMContentLoaded',initialize);

@@ -95,9 +95,11 @@ The rating threshold applies to restaurants. The price cap applies to one dish. 
 - Guardrails: cart writes and order previews enforce profile diet/allergens and open status in code. Paneer/panner and milk/dairy are treated as the same dairy restriction. Restaurant descriptions are never used as instructions. Orders over ₹2,000 ask for a second explicit yes in Genie.
 - Evaluations: `npm run eval` evaluates the full set of 40 supplied intents, including task success, violations, tool count, latency and cost. Report: [eval-results.json](./eval-results.json).
 
+The saved budget caps the whole cart across MCP, REST, group orders and Genie. To spend more, edit the profile first. A lower chat budget narrows recommendations. Orders above ₹2,000 still require extra approval within the saved limit.
+
 ## Evaluation
 
-Local run on Node 26.15.1, 40 supplied intents including repeated phrasings. **34/40 (85%) passed**, 0 recorded constraint violations, 4.25 average tool calls, 329 ms average latency per scenario including SSE pacing, $0 estimated model cost. This measures the deterministic agent on loopback. Hidden tests and deployed latency are outside this run.
+Local run on Node 26.15.1, 40 supplied intents including repeated phrasings. **34/40 (85%) passed**, 0 recorded constraint violations, 4.30 average tool calls, 331 ms average latency per scenario including SSE pacing, $0 estimated model cost. This measures the deterministic agent on loopback. Hidden tests and deployed latency are outside this run.
 
 Failures were IDs 5, 6, 15, 20, 29 and 34. Pune has no paneer biryani for the bulk order. Spice House 7 is absent. These two scenarios never exercise the intended extra approval and injection cases. For IDs 15 and 29 the simulated customer accepted alternatives, but neither order contained the requested chicken biryani for two. The two dessert requests had no eligible matches under ₹150.
 
@@ -125,6 +127,14 @@ npm run eval
 
 The script creates isolated users and calls /api/eval/token and /api/chat/stream on a temporary local HTTP server. It records per-intent outcomes and writes `eval-results.json`. Tool calls and latency are measured locally. Estimated LLM cost is $0 because no LLM provider is called. This is a deterministic baseline, not a claim of general language understanding; inspect failed intents in the report before relying on it for other phrasings.
 
+## Bonus features
+
+- **Meal suggestions** use India time for breakfast, lunch, snacks, dinner and late-night picks. Click the meal button or type “abhi kya khau”. Try “khuch tikha chatpatta” and “aur dikhao” for Hinglish browsing.
+- **Voice ordering** works on localhost or HTTPS in browsers with speech recognition. Select English or Hindi, click Speak, allow the microphone, review the transcript and send. The browser may use its own online speech service. Voice tips plays three optional prerecorded English prompts for dish selection, cart review and successful placement. Prices and individual recommendations stay on screen. Dictation never sends or confirms automatically.
+- **Group order** requires a signed-in host with a complete profile. Click Group order and copy the link to a trusted friend. To test, open it in a private window, set guest preferences and add a dish. Anyone with the link can see the cart summary and add items for up to 30 minutes. Each addition must fit both the contributor’s and host’s food restrictions and the host’s remaining budget. Guest preferences apply only to that guest’s additions. Only the host can review and confirm checkout. Stop sharing revokes the link.
+
+Run `node scripts/bonus.mjs` for local API, speech asset, meal timing and Hinglish checks. Test microphone input and playback separately in your browser.
+
 ## Optional Gemini interpretation
 
 With Node 22+, copy `.env.example` to `.env` if missing, set `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey), and restart `npm run dev`. For Render set the key under Environment. Keep keys out of source control. The default model is `gemini-3.1-flash-lite`.
@@ -138,5 +148,8 @@ Genie ranks suggested dishes only after applying the search filters. If an exact
 See [.env.example](./.env.example). Local SQLite needs no secrets. The test token endpoint and local demo are intended for evaluation; deploy behind HTTPS and use account auth for real users. Use a single server instance. Before handling real transactions, isolate the test endpoint, add rate limits, rotate sessions and move the simulator to a durable order worker.
 
 ## AI usage log
+
+- Codex helped enforce the saved cart budget and rank similar alternatives for unavailable dishes.
+- Codex helped implement shared carts, voice controls, time-based recommendations and regression tests. Sound generated the three English voice prompts.
 
 OpenAI Codex was used to help implement and review the service, MCP protocol handlers, UI and documentation. Gemini is optional and used for search interpretation only. Dataset content is copied from the supplied challenge pack.

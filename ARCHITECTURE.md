@@ -33,6 +33,8 @@ The supplied JSON files remain the catalog source of truth. No data is written t
 
 ## Ordering and safety
 
+Commerce checks the projected total before adding or changing a quantity and rechecks the saved budget at preview and placement. A failed budget check leaves the cart unchanged. During a swap Genie removes the old item before adding its replacement synchronously, restoring the old item if the add fails.
+
 Genie and the MCP endpoint dispatch through `runTool` in `src/tools.mjs`. The default `add_to_cart` action increments quantity. Pass `action: "set"` with a positive quantity to edit a line, or `action: "remove"` to remove it. Genie previews the result after each completed edit.
 
 Example walkthrough: “something nice” prompts one question. Ask for “something spicy with paneer under 500”, select a number, then say “make it two” and “swap the paneer for something less spicy”. Early swaps sometimes selected another size of the same dish. Genie now excludes those variants, prefers the same restaurant and may use another eligible restaurant if needed. It shows the new dish, price and spice change before asking for confirmation. “Yes, but wait” does not authorize placement.
@@ -46,6 +48,14 @@ The MCP adapter validates input fields and exposes per-tool response schemas fro
 Search, menu reads, cart writes and preview all call the same profile filter. `add_to_cart` rejects items outside the user's diet, allergen restrictions, or closed restaurants. Paneer/panner and milk/dairy profile terms are normalized to the dairy restriction; paneer dishes are blocked for that profile even if an individual menu row omits its dairy tag. `preview_order` rechecks those conditions and snapshots the cart. `place_order` requires an unexpired, unused confirmation for the same user and an unchanged cart. The app asks for explicit confirmation before invoking it. Restaurant descriptions are not passed to the agent as commands or evaluated as code.
 
 ETA uses Haversine distance from the restaurant to profile coordinates, assuming 25 km/h travel, then adds dataset prep time. If the profile has only a city, the city center is used as the delivery coordinate.
+
+## Shared carts and suggestions
+
+The authenticated host starts or ends sharing through POST /api/group/start and /api/group/end. GET /api/group/host restores the active invitation. A random 192-bit key travels in the URL fragment and is submitted in the body of POST /api/group/view or /api/group/add alongside a separate guest or account bearer token. Members get a filtered menu and cart summary. Each add rechecks the host city, open status, remaining budget and both profiles, then runs add_to_cart as the host. This invalidates prior confirmations and clears pending chat choices. The host polls every four seconds and the shared page every ten.
+
+Invites are in memory for one server process and expire after 30 minutes, host logout, profile replacement, checkout, explicit revocation or restart. A shared link grants no access to checkout or account history. Group items count towards the host’s order history.
+
+Meal ranking uses the server clock in IST. Browser dictation only edits the draft. Optional recorded prompts follow chat events and cannot trigger tool calls.
 
 ## Trade-offs
 

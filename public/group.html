@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Group order · Twiggy</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/extras.css">
+</head>
+<body class="invite-page">
+  <main>
+    <a href="/" class="brand"><span class="brandmark">t</span>twiggy.</a>
+    <h1>Order together</h1>
+    <p id="groupInfo" role="status">Checking your invitation…</p>
+    <section id="shared" hidden>
+      <div class="shared-summary">
+        <strong id="groupTotal"></strong>
+        <div id="groupItems"></div>
+        <small>Only the host can edit quantities and place the order.</small>
+      </div>
+      <p id="member"></p>
+      <form id="guestPrefs" hidden>
+        <label>Diet<select id="diet"><option value="veg">Vegetarian</option><option value="jain">Jain</option>
+          <option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian</option></select></label>
+        <label>Avoid<input id="avoid" placeholder="e.g. dairy, peanut" maxlength="120"></label>
+        <button class="accent">Apply</button>
+      </form>
+      <input id="findDish" type="search" aria-label="Search group menu" placeholder="Search dishes or restaurants">
+      <p id="notice" role="status"></p>
+      <div id="groupMenu"></div>
+      <button id="more" class="extra-btn" hidden>Show more</button>
+    </section>
+    <a href="/">Back to Twiggy</a>
+  </main>
+  <script src="/group.js"></script>
+</body>
+</html>

@@ -21,11 +21,35 @@ async function call(token,name,args={},error=false){
 }
 try{
   const profile={address:'12 Example Road',city:'Bengaluru',diet:'veg',allergens:['panner'],budget:500};
-  const credentials={email:'demo@example.com',password:'local-demo-123',profile};
+  const credentials={email:'demo@example.com',password:'local-demo-123',profile:{...profile,budget:3000}};
   const {user}=await post('/api/auth/signup',credentials);
   const {token:a,user:logged}=await post('/api/auth/login',credentials);
   assert.equal(user.id,logged.id);
   const {token:b}=await post('/api/eval/token',profile);
+  const {token:limited}=await post('/api/eval/token',{...profile,budget:300});
+  const dosa={dish_id:'D0001'};
+  await call(limited,'add_to_cart',dosa,true);
+  assert.equal((await call(limited,'view_cart')).total,0);
+  await call(limited,'preview_order',{},true);
+  const {token:exact}=await post('/api/eval/token',{...profile,budget:343});
+  assert.equal((await call(exact,'add_to_cart',dosa)).total,343);
+  await call(exact,'add_to_cart',dosa,true);
+  await call(exact,'add_to_cart',{...dosa,action:'set',quantity:2},true);
+  assert.equal((await call(exact,'preview_order')).total,343);
+  for(const city of ['Delhi','Pune']){
+    const diner=(await createUser({city,diet:'nonveg',budget:500},{},'eval')).user;
+    const result=await chatTurn(diner,'chicken biryani for two');
+    assert.match(result.text,/alternatives/i);
+    assert.match(result.options[0].name,/chicken/i);
+    assert.ok(result.options.every(d=>d.quantity===2&&d.price<=500));
+    assert.equal(result.cart.total,0);
+  }
+  const swapUser=(await createUser({city:'Delhi',diet:'veg',budget:500},{},'eval')).user;
+  for(const line of ['tikha paneer','1','make it two'])await chatTurn(swapUser,line);
+  const swap=await chatTurn(swapUser,'swap the paneer for something less spicy');
+  assert.equal(swap.cart.items.length,1);
+  assert.equal(swap.cart.items[0].quantity,2);
+  assert.ok(swap.cart.items[0].spice_level<3&&swap.cart.total<=500&&swap.confirmation_id);
   assert.equal((await fetch(base+'/mcp')).status,401);
   const list=(await rpc(a,'tools/list',{})).result.tools;
   assert.equal(list.length,8);

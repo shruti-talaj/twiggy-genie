@@ -1,4 +1,5 @@
 import {openStorage} from './storage.mjs';
+import {hostGroup,sharedCart,endGroup,expireGroups} from './groups.mjs';
 import {usualDish,restoreGuestCart} from './commerce.mjs';
 import {runTool} from './tools.mjs';
 import {outputs,validateInput} from './schemas.mjs';
@@ -7,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { updateProfile, createUser, login, issueToken, requireUser, safeUser, authHeader, userForToken, searchRestaurants, getMenu, addToCart, viewCart, previewOrder, placeOrder, trackOrder, listOrders, cancelOrder, advanceOrders, dataCounts, restaurants, dishes, db, setCartItem } from './commerce.mjs';
-import { resetChat, chatWithLanguage } from './agent.mjs';
+import { resetChat, chatWithLanguage, mealTime } from './agent.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../public');
 const envFile=path.resolve(root,'../.env');
@@ -69,7 +70,18 @@ export const server=http.createServer(async(req,res)=>{
   if(route==='/api/auth/login'&&req.method==='POST'){const b=await body(req),user=typeof b.password==="string"&&login(b.email,b.password);if(!user)return send(res,401,{error:'Email or password was not accepted.'});return ok(res,{token:issueToken(user),user:safeUser(user)});}
   if(route.startsWith('/api/')&&route!=='/api/chat/stream'){
    const user=requireUser(req);const p=route.split('/').filter(Boolean);
+   if(route.startsWith('/api/group/')){
+     res.setHeader('cache-control','no-store');
+     if(route==='/api/group/host'&&req.method==='GET')return ok(res,hostGroup(user,'status'));
+     if(req.method==='POST'){
+       if(route==='/api/group/start')return ok(res,hostGroup(user,'start'));
+       if(route==='/api/group/end')return ok(res,hostGroup(user,'end'));
+       if(route==='/api/group/view'||route==='/api/group/add')
+         return ok(res,sharedCart(user,await body(req),route==='/api/group/add'));
+     }
+   }
    if(route==='/api/auth/logout'&&req.method==='POST'){
+     endGroup(user);
      db.tokens.delete(authHeader(req));
      resetChat(user);
      return ok(res,{ok:true});
@@ -79,7 +91,7 @@ export const server=http.createServer(async(req,res)=>{
      resetChat(user);
      return ok(res,{profile});
    }
-   if(route==='/api/me')return ok(res,{user:safeUser(user),usual:usualDish(user)});
+   if(route==='/api/me')return ok(res,{user:safeUser(user),usual:usualDish(user),meal:mealTime()});
    if(route==='/api/cart/restore'&&req.method==='POST'){
      const guest=userForToken((await body(req)).guestToken);
      const cart=restoreGuestCart(user,guest);
@@ -117,7 +129,13 @@ export const server=http.createServer(async(req,res)=>{
   if(route==='/api/restaurants/all')return ok(res,restaurants);
   if(route==='/api/dishes/all')return ok(res,dishes);
   if(req.method==='GET'){
-   const rel=route==='/'?'index.html':route.slice(1);const file=path.resolve(root,rel);if(!file.startsWith(root+path.sep)&&file!==root)return send(res,403,{error:'Forbidden'});if(!fs.existsSync(file)||!fs.statSync(file).isFile())return send(res,404,{error:'Not found'});const type=file.endsWith('.html')?'text/html':file.endsWith('.css')?'text/css':file.endsWith('.js')?'text/javascript':'application/octet-stream';res.writeHead(200,{'content-type':`${type}; charset=utf-8`});return fs.createReadStream(file).pipe(res);
+   const rel=route==='/'?'index.html':route.slice(1);
+   const file=path.resolve(root,rel);
+   if(!file.startsWith(root+path.sep)&&file!==root)return send(res,403,{error:'Forbidden'});
+   if(!fs.existsSync(file)||!fs.statSync(file).isFile())return send(res,404,{error:'Not found'});
+   const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.wav':'audio/wav'};
+   res.writeHead(200,{'content-type':types[path.extname(file)]||'application/octet-stream'});
+   return fs.createReadStream(file).pipe(res);
   }
   return send(res,404,{error:'Not found'});
  }catch(e){return send(res,e.status||500,{error:e.message||'Internal server error'});}
@@ -126,6 +144,7 @@ function publishOrder(order){const listeners=orderStreams.get(order.id);if(!list
 let advancing=false;
 setInterval(async()=>{
   if(advancing)return;
+  expireGroups();
   advancing=true;
   try{for(const order of await advanceOrders())publishOrder(order);}
   finally{advancing=false;}

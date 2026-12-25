@@ -10,6 +10,17 @@
 <section id="cuisinePicker" hidden aria-labelledby="cuisineTitle">
   <div class="cuisine-heading"><h2 id="cuisineTitle">Browse by cuisine</h2><button id="editBudget" type="button" title="Edit preferences"></button></div>
   <div id="cuisineList" aria-live="polite"></div>
+  <div class="quick-actions">
+    <button id="timePick" class="extra-btn" type="button" hidden></button>
+    <button id="startGroup" class="extra-btn" type="button">＋ Group order</button>
+  </div>
+  <div id="inviteBox" hidden>
+    <strong>Group order open</strong>
+    <p id="expiry"></p>
+    <input id="inviteLink" aria-label="Invitation link" readonly>
+    <button id="copyInvite" type="button" class="accent">Copy link</button>
+    <button id="endGroup" type="button" class="extra-btn">Stop sharing</button>
+  </div>
 </section>
 <div id="messages" class="messages" aria-live="polite"></div></div><form id="chatForm" class="composer"><textarea id="prompt" rows="1" placeholder="Tell me what you’re in the mood for…" aria-label="Message Genie"></textarea><button id="send" class="send" type="submit" aria-label="Send">↑</button><div class="compose-note"><span>Genie checks your diet and allergies before adding anything.</span><kbd>↵</kbd></div></form><div class="fineprint">Genie can make mistakes. Review your cart before confirming.</div></section>
 <aside class="cartcol" aria-label="Cart, order history and Genie activity" tabindex="0"><div class="cart-head"><div><div class="eyebrow">YOUR ORDER</div><h2>Cart <span id="itemCount" class="count">0</span></h2></div><button id="clearCart" class="clear">Clear</button></div><div id="cartBody" class="cart-body"><div class="empty"><div class="emptyicon">♧</div><b>Your cart is taking a break</b><span>Ask Genie to find your next favourite.</span></div></div><div class="cart-foot"><div class="totalrow"><span>Subtotal</span><b id="subtotal">₹0</b></div><div class="delivery"><span>Delivery & fees</span><span>Included</span></div><button class="checkout" id="checkout" disabled><span>Place order</span><span>→</span></button><div class="secure">⌑ &nbsp;Place order confirms the current preview</div></div><section class="history-panel"><div class="trace-head"><span class="trace-dot"></span> ORDER HISTORY <button id="refreshOrders" type="button">Refresh</button></div><div id="orderHistory" class="order-history"><div class="history-empty">Your placed orders will show up here.</div></div></section><div class="trace-head"><span class="trace-dot"></span> GENIE ACTIVITY <button id="clearTrace">Clear</button></div><div id="trace" class="trace"><div class="trace-empty">Tool calls will appear here</div></div></aside></main>
@@ -36,4 +47,5 @@
     <button type="button" id="switchMode">Create an account</button>
   </form>
 </dialog>
-<script src="/app.js"></script></body></html>
+<link rel="stylesheet" href="/extras.css">
+<script src="/app.js"></script><script src="/extras.js"></script></body></html>
